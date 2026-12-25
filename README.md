@@ -2,9 +2,9 @@
   <img src="Resources/HoverIcon.png" width="96" alt="">
 </p>
 
-<h1 align="center">Hover</h1>
+<h1 align="center">Hover Speaks</h1>
 
-<p align="center">Control your Mac by voice or text.<br>
+<p align="center">Control your Mac by voice or text and it'll speak back to you.<br>
 Hover uses Holo models to answer questions about your screen, click and type.</p>
 
 <p align="center">
