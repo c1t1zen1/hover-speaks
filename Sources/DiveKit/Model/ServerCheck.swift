@@ -5,10 +5,10 @@ import Foundation
 #endif
 
 /// Asks a model server whether Hover can work with it, before it is saved: its list of models, then one tiny request with a
-/// picture and a tool, both of which every task needs.
+/// picture and a tool, both of which every task needs, then two clicks on a test picture.
 public enum ServerCheck {
     public enum Result: Equatable, Sendable {
-        /// It answered, with the models it serves. With a model given, that one took a picture and called a tool.
+        /// It answered, with the models it serves. With a model given, that one took a picture, called a tool and clicked right.
         case ready(models: [String])
         /// The key is wrong or missing.
         case refused
@@ -19,6 +19,8 @@ public enum ServerCheck {
         case needsV1(URL)
         case noImages
         case noTools
+        /// Its clicks on the test picture were in no scale Hover knows.
+        case missesTarget
         case failed(String)
 
         public var passed: Bool { if case .ready = self { true } else { false } }
@@ -34,6 +36,8 @@ public enum ServerCheck {
             case .needsV1(let url): "The API is at \(url.absoluteString). Add /v1 to the address."
             case .noImages: "This model cannot read pictures, so it cannot see your screen. With llama.cpp, start the server with --mmproj."
             case .noTools: "This server cannot call tools, so Hover cannot act. With llama.cpp, add --jinja; with vLLM, --enable-auto-tool-choice."
+            case .missesTarget:
+                "This model did not click where it was asked on a test picture. Hover would click in the wrong place with it: pick another model."
             case .failed(let reason): reason
             }
         }
@@ -93,26 +97,45 @@ public enum ServerCheck {
         if let ids = found.ids, !ids.isEmpty, !ids.contains(model) { return Report(result: .noModel(models: ids)) }
 
         var facts = ServerFacts()
-        for _ in 0..<3 {
+        let choice = toolChoice ?? ServerAddress.toolChoice(base), models = found.ids ?? []
+        /// A chat request, shaped by what is known of the server so far.
+        func post(_ body: [String: Any]) async throws -> (Data, Int) {
             var chat = request(base.appendingPathComponent("chat/completions"), timeout)
             chat.httpMethod = "POST"
             chat.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var body = testBody(model: model, toolChoice: toolChoice ?? ServerAddress.toolChoice(base))
+            var body = body
             facts.apply(to: &body)
-            chat.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            let data: Data, status: Int
-            do { (data, status) = try await send(chat) } catch {
-                let slow = (error as? URLError)?.code == .timedOut
-                return Report(result: slow ? .failed(ServerProblem.late(seconds: Int(timeout)).sentence(base)) : .unreachable)
-            }
-            let text = String(decoding: data.prefix(2000), as: UTF8.self)
-            if status == 400 || status == 422 {
-                if !facts.noTemplateKwargs, text.contains("chat_template_kwargs") { facts.noTemplateKwargs = true; continue }
-                if !facts.maxCompletionTokens, text.contains("max_completion_tokens") { facts.maxCompletionTokens = true; continue }
-            }
-            return Report(result: read(status: status, data: data, base: base, models: found.ids ?? []), facts: facts)
+            // Keys by name: a click's description then comes before its point, as in a task.
+            chat.httpBody = try? JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
+            return try await send(chat)
         }
-        return Report(result: .failed("The server refused the test request."), facts: facts)
+        do {
+            var result = Result.failed("The server refused the test request.")
+            for _ in 0..<3 {
+                let (data, status) = try await post(testBody(model: model, toolChoice: choice))
+                let text = String(decoding: data.prefix(2000), as: UTF8.self)
+                if status == 400 || status == 422 {
+                    if !facts.noTemplateKwargs, text.contains("chat_template_kwargs") { facts.noTemplateKwargs = true; continue }
+                    if !facts.maxCompletionTokens, text.contains("max_completion_tokens") { facts.maxCompletionTokens = true; continue }
+                }
+                result = read(status: status, data: data, base: base, models: models)
+                break
+            }
+            guard result.passed else { return Report(result: result, facts: facts) }
+            // It reads pictures and calls tools. Whether it clicks where it is asked shows on a picture with known places.
+            var answers: [(x: Double, y: Double)] = []
+            for target in ClickScale.targets {
+                let (data, status) = try await post(clickBody(model: model, toolChoice: choice, colour: target.colour))
+                guard status == 200 else { return Report(result: read(status: status, data: data, base: base, models: models), facts: facts) }
+                guard let point = clickedPoint(data) else { break }
+                answers.append(point)
+            }
+            if let scale = ClickScale.read(answers) { facts.clicks = scale } else { result = .missesTarget }
+            return Report(result: result, facts: facts)
+        } catch {
+            let slow = (error as? URLError)?.code == .timedOut
+            return Report(result: slow ? .failed(ServerProblem.late(seconds: Int(timeout)).sentence(base)) : .unreachable)
+        }
     }
 
     static func read(status: Int, data: Data, base: URL, models: [String]) -> Result {
@@ -158,6 +181,37 @@ public enum ServerCheck {
             ],
             "tool_choice": toolChoice,
         ]
+    }
+
+    /// The test picture and Hover's own click tool, so that the model is asked as it will be in a task.
+    static func clickBody(model: String, toolChoice: String, colour: String) -> [String: Any] {
+        [
+            "model": model, "max_tokens": 1024, "temperature": 0, "stream": false,
+            "chat_template_kwargs": ["enable_thinking": false],
+            "messages": [
+                [
+                    "role": "user",
+                    "content": [
+                        ["type": "image_url", "image_url": ["url": "data:image/png;base64," + ClickScale.testPicture]],
+                        ["type": "text", "text": "Click the centre of the \(colour) square."],
+                    ],
+                ]
+            ],
+            "tools": HoloTools.schemas.filter { ($0["function"] as? [String: Any])?["name"] as? String == "click" },
+            "tool_choice": toolChoice,
+        ]
+    }
+
+    /// The point of the first click in a reply; nil when there is none.
+    static func clickedPoint(_ data: Data) -> (x: Double, y: Double)? {
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let message = (json?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
+        let calls = (message?["tool_calls"] as? [[String: Any]] ?? []).compactMap { $0["function"] as? [String: Any] }
+        guard let text = calls.first(where: { $0["name"] as? String == "click" })?["arguments"] as? String,
+            let args = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+            let x = ClickScale.number(args["x"]), let y = ClickScale.number(args["y"])
+        else { return nil }
+        return (x, y)
     }
 }
 

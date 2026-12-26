@@ -2,7 +2,8 @@ import Foundation
 
 /// Holo's desktop tools (the names H's own desktop agent uses), and their translation into
 /// Hover command lines for the Executor. Coordinates are Holo's native [0, 1000] grid over
-/// the screenshot it saw, which is also the Executor's grid: no conversion.
+/// the screenshot it saw, which is also the Executor's grid: no conversion. The client has already
+/// put the points of a model that counts another way on it (`ClickScale`).
 public enum HoloTools {
     public struct Step: Equatable {
         /// Command lines for the Executor (empty for `answer`).
@@ -251,6 +252,18 @@ public enum HoloTools {
             ["content": ["type": "string", "description": "The answer content"]], ["content"]),
     ]
 
+    /// A point of the grid. Up to 10 beyond an edge is rounding and goes to the edge; further out is no place on the screenshot.
+    static func onScreen(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
+        guard (-10...1010).contains(x), (-10...1010).contains(y) else { return nil }
+        return (min(1000, max(0, x)), min(1000, max(0, y)))
+    }
+
+    /// What the model is told of such a point, so that it can put it right.
+    static func offScreen(_ x: Double, _ y: Double) -> String {
+        func number(_ value: Double) -> String { value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(value) }
+        return "x and y go from 0 to 1000 across the screenshot; \(number(x)),\(number(y)) is not on it."
+    }
+
     public static func translate(name: String, args: [String: Any]) -> Step {
         var step = Step()
         func num(_ key: String) -> Double? {
@@ -265,6 +278,11 @@ public enum HoloTools {
         }
         let what = (args["element"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         func caption(_ verb: String) -> String { what.map { "\(verb) · \($0)" } ?? verb }
+
+        // Never a click at the edge in place of a point that is not on the screen, nor a drag to it.
+        for (kx, ky) in [("x", "y"), ("x1", "y1"), ("x2", "y2")] {
+            if let x = num(kx), let y = num(ky), onScreen(x, y) == nil { step.error = offScreen(x, y); return step }
+        }
 
         switch name {
         case "click", "double_click", "right_click":
