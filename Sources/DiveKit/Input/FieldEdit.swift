@@ -11,6 +11,8 @@ extension FieldText {
         let submit: Bool
         /// The field Hover last clicked, when Holo calls this one by the same name.
         var clicked: AXUIElement?
+        /// Where the cursor was before this write's own click.
+        var caret: NSRange?
     }
 
     @MainActor struct BoundEdit {
@@ -79,15 +81,7 @@ extension FieldText {
             }
             let mode: WriteEvidence.Mode = single && requested == .insert ? .replace : requested
             let before = AXRead.attr(ref, kAXValueAttribute) as? String
-            var selection: NSRange?
-            if mode == .insert, let raw = AXRead.attr(ref, kAXSelectedTextRangeAttribute),
-                CFGetTypeID(raw) == AXValueGetTypeID()
-            {
-                var range = CFRange()
-                if AXValueGetValue(raw as! AXValue, .cfRange, &range) {
-                    selection = NSRange(location: range.location, length: range.length)
-                }
-            }
+            let selection = mode == .insert ? FieldText.selection(in: ref) : nil
             let evidence = WriteEvidence(before: before, text: text, mode: mode, selection: selection)
             return Self(
                 ref: ref, pid: pid, window: AXRead.node(ref, kAXWindowAttribute), evidence: evidence,

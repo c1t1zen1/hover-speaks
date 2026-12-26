@@ -1728,6 +1728,8 @@ import ImageIO
     /// A click's target, as checked before it runs.
     private struct ClickCheck {
         var lines: [String]
+        /// Where the cursor of the text was, when this click moves it.
+        var caret: NSRange?
         var target: (x: Double, y: Double, point: String, element: String)?
         var witness: ClickWitness?
         var resolution: AXTarget.Resolution?
@@ -3528,15 +3530,17 @@ import ImageIO
         restartable = false; turn.ran = true
         if let caption = translated.caption { emit(gen, .caption(caption)) }
         var lines = translated.lines
-        // Writing into the text being edited right there (after a double-click and cmd+a): the write's own
-        // click would move the caret and drop the selection, so the new text was added, not swapped in.
-        if executor.background == nil, call.name == "write", lines.first?.hasPrefix("click ") == true,
-            let wx = (call.args["x"] as? Double) ?? (call.args["x"] as? Int).map(Double.init),
-            let wy = (call.args["y"] as? Double) ?? (call.args["y"] as? Int).map(Double.init),
-            FieldText.editing(at: frame.point(wx, wy))
+        // The text there already has the cursor: the click goes only where it is needed (CaretAim).
+        var caretBefore: NSRange?
+        if executor.background == nil, call.name == "write", let first = lines.first, let point = Self.clickPoint(first, frame: frame),
+            var caret = caretAim(point, lines.contains { $0.hasPrefix("replacetext ") || $0.hasPrefix("appendtext ") })
         {
-            lines.removeFirst()
-            log?.event("writeInPlace", metrics: .init(step: step))
+            caret.trace = executor.caret
+            caret.asked = CaretAim.atCursor((request.components(separatedBy: "\n(Before this").first ?? request) + steerLog)
+            let verdict = caret.verdict(at: point)
+            if !verdict.clicks { lines.removeFirst(); executor.aimed(at: point) }
+            caretBefore = caret.selection
+            log?.event(verdict.clicks ? "writeMovesCaret" : "writeInPlace", metrics: .init(step: step), debug: ["why": verdict.rawValue])
         }
         if executor.background == nil, call.name == "click", HoloTools.heldKeys(call.args) == nil,
             let app = Self.dockApp(call.args["element"] as? String ?? ""),
@@ -3554,7 +3558,7 @@ import ImageIO
         }
         // Use the rounded point actually sent to the executor, including click-to-write.
         let revisionBeforeClick = inputRevision
-        var click = ClickCheck(lines: lines)
+        var click = ClickCheck(lines: lines, caret: caretBefore)
         ordering = false
         if let result = await checkClick(call, &click, checkCondition: checkCondition, c, &run, &turn) { return result }
         lines = click.lines
@@ -3644,6 +3648,9 @@ import ImageIO
         if let result = await guarded(call, click, c, run, &turn) { return result }
         return await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
     }
+
+    /// The text at a point that already has the cursor (FieldText.aim). A self-test sets it.
+    var caretAim: @MainActor (CGPoint, Bool) -> CaretAim? = { FieldText.aim(at: $0, wholeField: $1) }
 
     /// Before a click: the native control under the point (bound, corrected or refused), the screen still as Holo
     /// saw it at the target, and the judge for a risky one while the pointer travels. Nil: the click can go.
@@ -4051,7 +4058,7 @@ import ImageIO
                 pid: c.frontAtLook, description: element,
                 point: editPoint,
                 witness: click.witness, submit: call.args["submit"] as? Bool == true,
-                clicked: run.clickedField.flatMap { WriteEvidence.sameField($0.name, element) ? $0.ref : nil }) : nil
+                clicked: run.clickedField.flatMap { WriteEvidence.sameField($0.name, element) ? $0.ref : nil }, caret: click.caret) : nil
         // A box that Accessibility finds under the pointer is read back below.
         if checkInput, call.name == "click", click.witness?.identity.isToggle != true, Toggles.isNamed(element), let point = editPoint {
             turn.toggles = await Task.detached(priority: .userInitiated) { [pid = c.frontAtLook] in

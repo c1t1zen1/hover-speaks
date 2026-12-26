@@ -121,7 +121,7 @@ public enum InkEvent: Sendable {
     public func noteUser(_ activity: UserActivity) {
         if activity == .button { userTouched = true }
         if activity != .pointer { userActs &+= 1 }
-        if activity != .pointer { pageClick = nil }
+        if activity != .pointer { pageClick = nil; caret = .init() }
         if activity != .pointer { clipboard.userActed() }
         let now = ProcessInfo.processInfo.systemUptime
         switch activity {
@@ -190,7 +190,7 @@ public enum InkEvent: Sendable {
         let chosen = step == 0 ? .max : pause.count
         /// Whether the text of this write is still in its field, for the Return that follows.
         var holds: (() -> Bool)?
-        var skipping = false
+        var skipping = false, clicked = false
         func skipRest() {
             skipping = true
             if input.holdsAnything { input.releaseAll() }
@@ -221,6 +221,7 @@ public enum InkEvent: Sendable {
                     try Task.checkCancellation()
                     if let reached = InputDriver.reached { reached(line); throw InputError("a self-test") }
                     let note: String?
+                    if let edit, clicked, case .type = command { try await FieldText.settleCaret(from: edit.caret) }
                     if let edit,
                         let page = try await PageEdit.prepare(
                             command, intent: edit, click: pageClick, log: { [log] in log?.event("pageFocus", $0.merging(["step": step]) { a, _ in a }) })
@@ -254,6 +255,8 @@ public enum InkEvent: Sendable {
                     batch.results.append(.init(line: line, ok: true, note: note))
                     if command.touchesDesktop { batch.touchedDesktop = true }
                     trackPage(command, witness: witness)
+                    trackCaret(command)
+                    if case .click = command { clicked = true }
                     remember(line)
                 } catch {
                     batch.results.append(.init(line: line, ok: false, note: "\(error)")); skipRest()
@@ -355,6 +358,24 @@ public enum InkEvent: Sendable {
         }
     }
 
+    /// What Hover's last actions did to the cursor of the text in front.
+    private(set) var caret = CaretAim.Trace()
+    /// A write that names this point left out its click.
+    func aimed(at point: CGPoint) { caret.aim = point }
+    private func trackCaret(_ command: Command) {
+        guard background == nil else { caret = .init(); return }
+        switch command {
+        case .click(_, _, .left, let count, let holding): caret = .init(aim: input.pointer, selects: count > 1 || !holding.isEmpty)
+        case .type, .typeReplacing, .typeAppending: caret.selects = false
+        case .press(let keys, _):
+            let extends = keys.contains("shift") && ["left", "right", "up", "down", "home", "end"].contains(keys.last ?? "")
+            caret = .init(selects: extends || Set(keys) == ["cmd", "a"])
+        case .drag: caret = .init(selects: true)
+        case .click, .hold, .open, .url, .display: caret = .init()
+        default: break
+        }
+    }
+
     /// The key between the lines of `text` in the field that has the focus.
     private func lineBreak(in text: String) -> LineBreak {
         guard text.contains(where: \.isNewline) else { return .full }
@@ -393,7 +414,7 @@ public enum InkEvent: Sendable {
     public func reset() {
         confirmed.removeAll(); focus = nil; userInterrupted = false; openedTab = false; background = nil; backgroundField = nil; backgroundList = nil
         refusal = nil
-        pageClick = nil; lastUnread = nil
+        pageClick = nil; lastUnread = nil; caret = .init()
         clipboard.reset(); mayPaste = false; confirmedPaste = nil
         input.releaseAll()
         onInk?(.clear(id: nil))
