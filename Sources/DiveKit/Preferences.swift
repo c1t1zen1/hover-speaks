@@ -143,8 +143,49 @@ public enum Preferences {
     /// Forgets the level learned for one microphone, which relearns it.
     public static func forgetVoiceLevel(_ microphone: String) { store.removeObject(forKey: "voiceLevel." + microphone) }
 
-    /// Speak answers aloud (the mic is muted meanwhile)
-    public static var voiceReplies: Bool { store.bool(forKey: "voiceReplies") }
+    /// Speak aloud (also in the menu)
+    public static var voiceReplies: Bool {
+        get { store.object(forKey: "voiceReplies") as? Bool ?? true }
+        set { store.set(newValue, forKey: "voiceReplies") }
+    }
+
+    /// How much Hover says aloud: `quiet` (questions and errors), `normal` (also short answers), `chatty` (everything)
+    public static var talk: Talk {
+        get { store.string(forKey: "talk").flatMap(Talk.init) ?? .normal }
+        set { store.set(newValue.rawValue, forKey: "talk") }
+    }
+
+    /// The voice asked first; the other one speaks when it makes no sound
+    public static var voiceEngine: SpeechVoice.Engine {
+        get { store.string(forKey: "voiceEngine").flatMap(SpeechVoice.Engine.init) ?? .apple }
+        set { store.set(newValue.rawValue, forKey: "voiceEngine") }
+    }
+
+    /// The chosen voice of each engine, per language ("en": "com.apple.voice.premium.en-US.Ava"). Not set: the best one
+    static func voice(_ engine: SpeechVoice.Engine, language: String) -> String? {
+        store.dictionary(forKey: "voice.\(engine.rawValue)")?[Self.family(language)] as? String
+    }
+    public static func setVoice(_ voice: SpeechVoice?, engine: SpeechVoice.Engine, language: String) {
+        var chosen = store.dictionary(forKey: "voice.\(engine.rawValue)") ?? [:]
+        chosen[Self.family(language)] = voice?.id
+        store.set(chosen, forKey: "voice.\(engine.rawValue)")
+    }
+    /// "en" for "en-US" and "en_GB".
+    static func family(_ language: String) -> String {
+        String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+    }
+
+    /// How fast Hover speaks: 1 is normal, 0.5 to 2
+    public static var speechSpeed: Double {
+        get { min(2, max(0.5, store.object(forKey: "speechSpeed") as? Double ?? 1)) }
+        set { store.set(min(2, max(0.5, newValue)), forKey: "speechSpeed") }
+    }
+
+    /// Talk over Hover to stop it: only on the audio devices where the echo test passed
+    public static var bargeIn: Bool {
+        get { store.bool(forKey: "bargeIn") }
+        set { store.set(newValue, forKey: "bargeIn") }
+    }
 
     public static var wakeWord: Bool { store.object(forKey: "wakeWord") as? Bool ?? false }
 
