@@ -49,6 +49,7 @@ func probeWrite(_ name: String, _ text: String, voice: AVSpeechSynthesisVoice?, 
 }
 
 func speechProbe() async {
+    print("PROBE begins t=\(probeNow())")
     let all = AVSpeechSynthesisVoice.speechVoices()
     print("PROBE voices \(all.count) rates \(AVSpeechUtteranceMinimumSpeechRate) \(AVSpeechUtteranceDefaultSpeechRate) \(AVSpeechUtteranceMaximumSpeechRate)")
     print("PROBE personal \(AVSpeechSynthesizer.personalVoiceAuthorizationStatus.rawValue)")
@@ -69,8 +70,10 @@ func speechProbe() async {
     async let a: Void = probeWrite("parallelA", "The first of two sentences at the same time.", voice: en)
     async let b: Void = probeWrite("parallelB", "The second of two sentences at the same time.", voice: en)
     _ = await (a, b)
+    print("PROBE audio devices t=\(probeNow())")
     print("PROBE input \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "none") permission \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
     // A player of its own, as the Mouth would use it.
+    print("PROBE engine t=\(probeNow())")
     let engine = AVAudioEngine(), player = AVAudioPlayerNode()
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     engine.attach(player)
