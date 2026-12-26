@@ -49,21 +49,25 @@ public final class AppleVoices: SpeechEngine, @unchecked Sendable {
 
     public func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { stream in
-            guard let voice = Self.voice(voice, for: language) else { return stream.finish(throwing: SpeechFailure.noVoice(language)) }
-            let utterance = AVSpeechUtterance(string: sentence)
-            utterance.voice = voice
-            utterance.rate = Self.rate(speed)
-            utterance.prefersAssistiveTechnologySettings = false
             let work = Synthesis(stream)
             stream.onTermination = { _ in work.stop() }  // also keeps it until the end
-            work.start(utterance)
+            Synthesis.queue.async {
+                guard let voice = Self.voice(voice, for: language) else { return stream.finish(throwing: SpeechFailure.noVoice(language)) }
+                let utterance = AVSpeechUtterance(string: sentence)
+                utterance.voice = voice
+                utterance.rate = Self.rate(speed)
+                utterance.prefersAssistiveTechnologySettings = false
+                work.start(utterance)
+            }
         }
     }
 }
 
 /// One sentence on its way out of Apple's synthesizer. Its calls come on threads of its own.
 private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    private let synthesizer = AVSpeechSynthesizer()
+    /// The synthesizer is made, asked and stopped here. When macOS does not answer, this queue waits, and not the app.
+    static let queue = DispatchQueue(label: "hover.speech.apple", qos: .userInitiated)
+    private var synthesizer: AVSpeechSynthesizer?
     private let stream: AsyncThrowingStream<Data, Error>.Continuation
     private let lock = NSLock()
     private var converter = SpeechConverter()
@@ -72,6 +76,9 @@ private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     init(_ stream: AsyncThrowingStream<Data, Error>.Continuation) { self.stream = stream }
 
     func start(_ utterance: AVSpeechUtterance) {
+        guard !lock.withLock({ over }) else { return }
+        let synthesizer = AVSpeechSynthesizer()
+        self.synthesizer = synthesizer
         synthesizer.delegate = self
         synthesizer.write(utterance) { [weak self] in self?.take($0) }
     }
@@ -103,8 +110,11 @@ private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     /// The listener is done with it, or gone.
     func stop() {
         lock.withLock { over = true }
-        // Never from one of the synthesizer's own calls, which this can be.
-        DispatchQueue.main.async { [self] in if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) } }
+        // Not from one of the synthesizer's own calls, which this can be. It is let go here too.
+        Self.queue.async { [self] in
+            if synthesizer?.isSpeaking == true { synthesizer?.stopSpeaking(at: .immediate) }
+            synthesizer = nil
+        }
     }
 
     // The last buffers can still be on their way.
@@ -114,17 +124,14 @@ private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { end() }
 }
 
-/// Any PCM a voice may give (whole or decimal samples, any rate, one channel or two) → 24 kHz mono PCM16.
+/// Any PCM a voice may give (whole or decimal samples, any rate) → 24 kHz mono PCM16. Of two channels, the first.
 struct SpeechConverter {
     private static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: SpeechSound.rate, channels: 1, interleaved: true)!
     private var converter: AVAudioConverter?
 
     /// Nil: this sound cannot be converted.
     mutating func add(_ buffer: AVAudioPCMBuffer) -> Data? {
-        if converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: Self.format)
-            converter?.downmix = buffer.format.channelCount > 1
-        }
+        if converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: Self.format) }
         return convert(buffer)
     }
 
