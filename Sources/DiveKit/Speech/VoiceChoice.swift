@@ -22,5 +22,5 @@ struct VoiceChoice: Equatable {
         }?.id
     }
 
-    private static func normal(_ language: String) -> String { language.replacingOccurrences(of: "_", with: "-").lowercased() }
+    static func normal(_ language: String) -> String { language.replacingOccurrences(of: "_", with: "-").lowercased() }
 }
