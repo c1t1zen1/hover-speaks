@@ -217,7 +217,7 @@ import ApplicationServices
     static func prepare(_ command: Command, intent: FieldText.Intent) async throws -> Self? {
         let text: String
         switch command {
-        case .type(let s), .typeReplacing(let s), .typeAppending(let s): text = s
+        case .type(let s), .typeReplacing(let s), .typeAppending(let s): text = s.trimmingCharacters(in: .whitespaces)
         default: return nil
         }
         guard let pid = intent.pid, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,

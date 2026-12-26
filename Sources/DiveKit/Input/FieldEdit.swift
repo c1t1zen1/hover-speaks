@@ -28,7 +28,7 @@ extension FieldText {
         let lineBreak: LineBreak
 
         static func prepare(_ command: Command, intent: Intent) throws -> Self? {
-            let text: String
+            var text: String
             let requested: WriteEvidence.Mode
             switch command {
             case .type(let s):
@@ -78,6 +78,8 @@ extension FieldText {
                 throw InputError(refusal)
             }
             let single = role != "AXTextArea"
+            // All that a field of one line holds: an address with a space at its end is refused.
+            if single, requested == .insert { text = text.trimmingCharacters(in: .whitespaces) }
             if single && text.contains(where: \.isNewline) {
                 throw InputError("A line break could submit this single-line field. Choose a multiline editor.")
             }
