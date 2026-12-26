@@ -10,11 +10,18 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile:
-    runs-on: macos-26
-    timeout-minutes: 25
+    # Intel runners: those with Apple silicon can take half an hour to start. Hover itself is built for Apple silicon.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Compile
+      - name: Choose the newest Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$X"; swift --version; xcrun --show-sdk-version
+      - name: Compile for Apple silicon
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
-      - name: Self-tests
-        run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
+      - name: Self-tests, on Intel
+        run: |
+          sed -i '' 's/arm64-apple-macos/x86_64-apple-macos/' scripts/compile.sh scripts/test.sh
+          rm -rf .build; HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
