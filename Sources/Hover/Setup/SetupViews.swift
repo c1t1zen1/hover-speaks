@@ -20,6 +20,8 @@ struct SetupRoot: View {
                     switch model.tab {
                     case .permissions: PermissionsPage(model: model, compact: true)
                     case .vault: VaultPage(model: model, compact: true).padding(.vertical, 8)
+                    case .voice: VoicePage(model: model)
+                    case .model: ModelPage(model: model)
                     case .shortcuts: ShortcutsPage()
                     case .advanced: MenuPage(model: model)
                     }

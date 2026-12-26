@@ -7,13 +7,17 @@ import SwiftUI
 @MainActor final class SetupModel: ObservableObject {
     enum Page: Int, CaseIterable { case welcome, terms, permissions, vault, speech, ready }
     enum Mode { case onboarding, settings }
-    enum Tab: String, CaseIterable { case permissions = "Permissions", vault = "Vault", shortcuts = "Shortcuts", advanced = "Advanced" }
+    enum Tab: String, CaseIterable {
+        case permissions = "Permissions", vault = "Vault", voice = "Voice", model = "Model", shortcuts = "Shortcuts", advanced = "Advanced"
+    }
 
     @Published var mode: Mode = .onboarding
     @Published var page: Page = .welcome
     @Published var tab: Tab = .permissions
     /// The lines of the Hover menu, given each time it is built.
     @Published var menu: [NSMenuItem] = []
+    /// The Voice page and the speech lines of the menus.
+    let voice = VoiceSettings()
     @Published var agrees = Terms.accepted
     @Published var states: [PermissionKind: PermissionKind.State] = [:]
     /// Permissions the user went to allow: shown as waiting until macOS says yes.
@@ -54,6 +58,10 @@ import SwiftUI
     init() {
         refreshPermissions()
         refreshKeys()
+        // A voice downloaded in System Settings shows as soon as the user comes back.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.voice.refresh() }
+        }
     }
 
     // MARK: permissions

@@ -37,6 +37,7 @@ import DiveKit
             return
         }
         NSApp.setActivationPolicy(.regular)  // a Dock app
+        wireVoice()
         // `-setupOnly YES`: only the setup window (to try it next to a running Hover).
         if Preferences.setupOnly {
             buildMenu()
@@ -609,6 +610,7 @@ import DiveKit
         speechItem.submenu = speechMenu()
         app.addItem(.separator())
         app.addItem(speechItem)
+        for item in voiceItems() { app.addItem(item) }
         let input = NSMenuItem(title: "Spoken Input", action: nil, keyEquivalent: "")
         let languages = NSMenu(title: input.title)
         for (code, title) in [("", "Automatic")] + SpokenLanguage.all {
@@ -677,8 +679,68 @@ import DiveKit
         speech.submenu = speechMenu()
         menu.addItem(.separator())
         menu.addItem(speech)
+        for item in voiceItems() { menu.addItem(item) }
         return menu
     }
+
+    // MARK: spoken replies
+
+    private var voiceSettings: VoiceSettings { SetupWindowController.shared.model.voice }
+
+    /// What the Voice page and the menus change reaches the running agent at once.
+    private func wireVoice() {
+        voiceSettings.onReplies = { [weak self] on in
+            self?.agent.setVoiceReplies(on)
+            self?.buildMenu()
+        }
+        voiceSettings.onChange = { [weak self] in self?.buildMenu() }
+        voiceSettings.microphoneOpen = { [weak self] in self?.agent.voiceActive ?? false }
+        voiceSettings.taskRunning = { [weak self] in self?.agent.running ?? false }
+        voiceSettings.refresh()
+    }
+
+    func speakRepliesItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Speak Replies", action: #selector(toggleSpeakReplies), keyEquivalent: "")
+        item.target = self
+        item.state = Preferences.voiceReplies ? .on : .off
+        return item
+    }
+
+    private func voiceItems() -> [NSMenuItem] {
+        let voice = NSMenuItem(title: "Voice", action: nil, keyEquivalent: "")
+        voice.submenu = voiceMenu()
+        return [speakRepliesItem(), voice]
+    }
+
+    /// How much Hover says, the voices of the language, and the page with the rest.
+    private func voiceMenu() -> NSMenu {
+        let menu = NSMenu(title: "Voice")
+        func add(_ title: String, _ action: Selector, _ value: Any?, on: Bool) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = on ? .on : .off
+            menu.addItem(item)
+        }
+        for talk in Talk.allCases { add(VoiceList.title(talk), #selector(setTalk(_:)), talk.rawValue, on: voiceSettings.talk == talk) }
+        menu.addItem(.separator())
+        let chosen = voiceSettings.chosen
+        add("Automatic", #selector(setVoiceChoice(_:)), nil, on: chosen == nil)
+        for voice in VoiceList.menu(voiceSettings.groups, chosen: chosen) {
+            add(VoiceList.menuTitle(voice), #selector(setVoiceChoice(_:)), voice, on: chosen == voice)
+        }
+        menu.addItem(.separator())
+        add("Voice Settings…", #selector(openVoiceSettings), nil, on: false)
+        return menu
+    }
+
+    @objc func toggleSpeakReplies() { voiceSettings.setReplies(!Preferences.voiceReplies) }
+    @objc func setTalk(_ sender: NSMenuItem) {
+        guard let talk = (sender.representedObject as? String).flatMap(Talk.init) else { return }
+        voiceSettings.setTalk(talk)
+    }
+    @objc func setVoiceChoice(_ sender: NSMenuItem) { voiceSettings.choose(sender.representedObject as? SpeechVoice) }
+    @objc func openVoiceSettings() { SetupWindowController.shared.showSettings(tab: .voice) }
 
     /// The speech-to-text engines this Mac can use: the cloud ones once connected, the default first, Parakeet on this Mac, and
     /// the GPU Whisper pod once its address is set (`whisperURL`).
@@ -784,7 +846,17 @@ import DiveKit
     }
 
     /// The terms come first, then the choice of a voice.
-    private func canListen() -> Bool { termsAccepted() && voiceChosen() }
+    private func canListen() -> Bool { termsAccepted() && voiceChosen() && speakerFree() }
+
+    /// A sample or the echo test would be heard as a request.
+    private func speakerFree() -> Bool {
+        guard voiceSettings.echo != .running else {
+            orb.say("The echo test is running", quiet: true, hold: 3)
+            return false
+        }
+        voiceSettings.stopSample()
+        return true
+    }
 
     /// Whether something can hear the user; otherwise opens the Vault, where they choose what does.
     private func voiceChosen() -> Bool {

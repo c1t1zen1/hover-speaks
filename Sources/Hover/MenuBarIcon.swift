@@ -55,6 +55,7 @@ extension AppDelegate {
         let tools = NSMenuItem(title: "Tools Hover Made", action: nil, keyEquivalent: "")
         tools.submenu = madeToolsMenu()
         out += [
+            speakRepliesItem(),
             line("Forget This Conversation", #selector(forgetConversation)),
             .separator(),
             tools,
