@@ -90,6 +90,13 @@ import Foundation
         ("click", ["x": 20, "y": 30, "hold": ""], ["click 20,30"]),
         ("write", ["text": "weather Paris", "x": 500, "y": 80, "submit": true], ["click 500,80", "type weather Paris", "press return"]),
         ("write", ["text": "line1\nC:\\tmp"], ["type line1\\nC:\\\\tmp"]),
+        ("edit_text", ["find": "Tuesday", "text": "Friday"], [#"edittext {"find":"Tuesday","text":"Friday"}"#]),
+        (
+            "edit_text", ["find": "a/b", "insert": "after", "text": "one\n\"two\"", "element": "Note body", "x": 500, "y": 80],
+            ["click 500,80", #"edittext {"find":"a/b","insert":"after","text":"one\n\"two\""}"#]
+        ),
+        ("edit_text", ["find": "", "part": "last_sentence", "text": ""], [#"edittext {"part":"last_sentence","text":""}"#]),
+        ("edit_text", ["part": "selection", "text": "x", "x": 500, "y": 80], [#"edittext {"part":"selection","text":"x"}"#]),
         ("hotkey", ["keys": "Command+Shift+T"], ["press cmd+shift+t"]),
         ("hotkey", ["keys": ["ctrl", "c"]], ["press ctrl+c"]),
         ("hotkey", ["keys": "Enter"], ["press return"]),
@@ -122,7 +129,12 @@ import Foundation
     check(
         HoloTools.translate(name: "click", args: ["element": "Note", "x": 1, "y": 2, "hold": "shift"]).caption == "Click · Note (shift)",
         "held key in the caption")
-    check(HoloTools.schemas.count == 34, "34 tools declared")
+    for args in [["text": "Friday"], ["find": "Tuesday"], ["part": "title", "text": ""]] as [[String: Any]] {
+        check(HoloTools.translate(name: "edit_text", args: args).error != nil, "edit_text says what it lacks: \(args)")
+    }
+    check(HoloTools.translate(name: "edit_text", args: ["find": "Tuesday", "text": "Friday"]).caption == "Edit · Tuesday → Friday", "caption of an edit")
+    check(HoloTools.translate(name: "edit_text", args: ["part": "last_word", "text": ""]).caption == "Delete · last word", "caption of a deletion")
+    check(HoloTools.schemas.count == 35, "35 tools declared")
     // The order of a tool's arguments decides which ones the model can give (see ToolJSON).
     func sent(_ tool: [String: Any]) -> [String] {
         let json = String(decoding: try! ToolJSON.encode([tool]), as: UTF8.self)
@@ -131,6 +143,8 @@ import Foundation
     }
     let write = HoloTools.schemas.first { ($0["function"] as? [String: Any])?["name"] as? String == "write" }!
     check(sent(write) == ["text", "element", "x", "y", "mode", "submit"], "write can say replace, and submit")
+    let edit = HoloTools.schemas.first { ($0["function"] as? [String: Any])?["name"] as? String == "edit_text" }!
+    check(sent(edit) == ["find", "part", "insert", "text", "element", "x", "y"], "edit_text says which words, then what comes there: \(sent(edit))")
     check(sent(OutcomeVerifier.tool) == ["evidence", "verdict"], "the verifier looks before it concludes")
     let click = HoloTools.schemas.first { ($0["function"] as? [String: Any])?["name"] as? String == "click" }!
     check(sent(click) == ["element", "x", "y", "hold"], "a click can still hold a key once it has its point")

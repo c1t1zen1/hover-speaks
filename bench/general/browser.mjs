@@ -216,6 +216,37 @@ export async function workspace(browser, web = false, client = null) {
       await handle.dispose()
     }
   }
+  // The words are found by the Swift code of the app (TextEdit), through the bridge. Without it, only one plain match.
+  async function checkedEdit(a) {
+    const field = await page.evaluate(() => {
+      const el = /** @type {HTMLInputElement} */ (document.activeElement)
+      if (!['INPUT', 'TEXTAREA'].includes(el.tagName) || !['text', 'search', 'textarea'].includes(el.type)) return null
+      if (el.disabled || el.readOnly) return null
+      return { value: el.value, start: el.selectionStart, length: el.selectionEnd - el.selectionStart }
+    })
+    if (!field) return 'No editable field focused'
+    let plan
+    if (client) plan = await client.decide({ probe: { edit: a, ...field } })
+    else {
+      const start = a.find && !a.insert ? field.value.indexOf(a.find) : -1
+      if (start < 0 || start !== field.value.lastIndexOf(a.find)) return 'Nothing changed'
+      const end = start + a.find.length
+      const after = field.value.slice(0, start) + a.text + field.value.slice(end)
+      plan = { allowed: true, start, end, text: a.text, after, note: 'OK' }
+    }
+    if (!plan.allowed) return plan.note
+    await page.evaluate(
+      ([start, end]) => {
+        const el = /** @type {HTMLInputElement} */ (document.activeElement)
+        el.setSelectionRange(start, end)
+      },
+      [plan.start, plan.end]
+    )
+    if (plan.text) await page.keyboard.insertText(plan.text)
+    else await press('backspace')
+    const now = await page.evaluate(() => /** @type {HTMLInputElement} */ (document.activeElement).value)
+    return now === plan.after ? plan.note : 'Field value differs from the intended edit. Inspect it before continuing.'
+  }
   async function apply({ name, args: a }) {
     const { width, height } = page.viewportSize()
     const pos = (val, size) => {
@@ -289,6 +320,11 @@ export async function workspace(browser, web = false, client = null) {
         if (a.submit === true) await press('return')
         break
       }
+      case 'edit_text':
+        if (typeof a.text !== 'string' || a.text.length > 2048) throw Error('Invalid input')
+        if (a.x != null && a.y != null && a.part !== 'selection') await mouse.click(...at())
+        response = await checkedEdit(a)
+        break
       case 'press':
       case 'key':
       case 'hotkey':

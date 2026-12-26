@@ -20,6 +20,8 @@ extension FieldText {
         let pid: pid_t
         let window: AXUIElement?
         let evidence: WriteEvidence
+        /// What the field held.
+        let before: String?
         let mode: WriteEvidence.Mode
         let text: String
         let alreadySet: Bool
@@ -84,7 +86,7 @@ extension FieldText {
             let selection = mode == .insert ? FieldText.selection(in: ref) : nil
             let evidence = WriteEvidence(before: before, text: text, mode: mode, selection: selection)
             return Self(
-                ref: ref, pid: pid, window: AXRead.node(ref, kAXWindowAttribute), evidence: evidence,
+                ref: ref, pid: pid, window: AXRead.node(ref, kAXWindowAttribute), evidence: evidence, before: before,
                 mode: mode, text: text, alreadySet: mode == .replace && before == text,
                 lineBreak: text.contains(where: \.isNewline)
                     ? .kind(of: ref, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) : .full)

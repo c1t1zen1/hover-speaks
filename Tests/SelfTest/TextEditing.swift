@@ -114,3 +114,184 @@ func controlSightChecks() {
     check(S.allCases.map(\.event) == ["controlSame", "controlDifferent", "controlGone", "controlSlow"], "one event for each in the log, without a name")
     check(S.patience <= 0.6, "a click never waits long")
 }
+
+// MARK: edit_text: the part of a text that changes
+
+func textEditChecks() {
+    /// The text after the edit, or what Holo is told.
+    func edit(_ value: String, _ find: String? = nil, _ part: TextEdit.Part? = nil, _ insert: TextEdit.Insert? = nil, to text: String, selected: NSRange? = nil)
+        -> String
+    {
+        switch TextEdit(find: find, part: part, insert: insert, text: text).change(in: value, selection: selected) {
+        case .success(let change):
+            check(change.reversed.after == value, "“\(change.after)” can be taken back")
+            return change.after
+        case .failure(let problem): return "✗ " + problem.message
+        }
+    }
+    func same(_ got: String, _ expected: String, _ what: String) { check(got == expected, "\(what): “\(got)”, expected “\(expected)”") }
+    func refused(_ got: String, _ holds: String, _ what: String) { check(got.hasPrefix("✗ ") && got.contains(holds), "\(what): “\(got)”") }
+
+    // Words.
+    same(edit("Meet on Tuesday at noon", "Tuesday", to: "Friday"), "Meet on Friday at noon", "a word")
+    same(edit("Meet on Tuesday at noon", "tuesday", to: "friday"), "Meet on Friday at noon", "in another case")
+    same(edit("TUESDAY", "Tuesday", to: "Friday"), "FRIDAY", "in capitals")
+    same(edit("The start of the art", "art", to: "craft"), "The start of the craft", "whole words first")
+    same(edit("Two colours", "colour", to: "color"), "Two colors", "then inside a word")
+    same(edit("I don’t know", "don't know", to: "don't care"), "I don’t care", "the same apostrophe, and the text keeps its own")
+    same(edit("He said “hello” to me", "\"hello\"", to: "\"goodbye\""), "He said “goodbye” to me", "the same quotes")
+    same(edit("10\u{202F}000 €", "10 000", to: "12 000"), "12\u{202F}000 €", "the same spaces")
+    same(edit("Rendez-vous à l’école mardi", "à l'école", to: "au parc"), "Rendez-vous au parc mardi", "French")
+    same(edit("🎉 Party 🎧 on Tuesday 🎂", "Tuesday", to: "Friday"), "🎉 Party 🎧 on Friday 🎂", "after signs of two units")
+    same(edit("Cafe\u{301} on Tuesday", "Café", to: "Bar"), "Bar on Tuesday", "an accent in two parts")
+    same(edit("来週火曜日に会いましょう", "火曜日", to: "金曜日"), "来週金曜日に会いましょう", "Japanese has no spaces")
+    same(edit("Wait… what", "Wait... what", to: "Wait… who"), "Wait… who", "three dots read on a picture")
+    same(edit("one two\nthree four", "two three", to: "2 3"), "one 2\n3 four", "a line break stays where it was")
+    same(edit("one two\nthree", "two three", to: "two three four"), "one two\nthree four", "also when words are added")
+    same(edit("one two\nthree", "two\nthree", to: "two three"), "one two three", "unless Holo asks to join the lines")
+    same(edit("Hello", "hello", to: "Hello"), "✗ The text already says that. Nothing changed.", "nothing to do")
+    // Only what differs is replaced, so the rest keeps its looks.
+    if case .success(let change) = TextEdit(find: "on Tuesday at noon", text: "on Friday at noon").change(in: "Meet on Tuesday at noon", selection: nil) {
+        check(change.old == "Tuesday" && change.text == "Friday" && change.range == NSRange(location: 8, length: 7), "one word of four: \(change)")
+        check(change.told == "“Meet on Tuesday at noon” is now “Meet on Friday at noon”", change.told)
+    } else {
+        check(false, "one word of four")
+    }
+
+    // Several places, or none.
+    let twice = "Tuesday: dentist. Wednesday: lunch. Next Tuesday: dentist again."
+    refused(edit(twice, "Tuesday", to: "Friday"), "is there 2 times. Nothing changed. 1. “Tuesday: dentist.", "two places")
+    refused(edit(twice, "Tuesday", to: "Friday"), "2. “…", "what is around each")
+    same(edit(twice, "Next Tuesday", to: "Next Friday"), "Tuesday: dentist. Wednesday: lunch. Next Friday: dentist again.", "more words tell which")
+    refused(edit("Meet on Tuesday", "Monday", to: "Friday"), "“Monday” is not in the text", "words that are not there")
+    refused(edit("", "Monday", to: "Friday"), "reads as empty", "a text that cannot be read")
+    check(edit("Meet on Tuesday", "Meat on Tuesday", to: "x").hasPrefix("✗ "), "nothing is guessed")
+
+    // Deleting takes one of the two spaces along.
+    same(edit("Meet on Tuesday at noon", "on Tuesday", to: ""), "Meet at noon", "between two words")
+    same(edit("Meet on Tuesday.", "on Tuesday", to: ""), "Meet.", "before a dot")
+    same(edit("Hello there", "Hello", to: ""), "there", "at the start")
+    same(edit("Hello there", "there", to: ""), "Hello", "at the end")
+    same(edit("Milk\nBread\nEggs", "Bread", to: ""), "Milk\nEggs", "a whole line")
+    same(edit("Milk\nEggs", "Eggs", to: ""), "Milk", "the last line")
+    same(edit("Meet on Tuesday at noon", "on Tuesday at", to: "at"), "Meet at noon", "by the words around")
+
+    // Inserting adds the spaces that are missing.
+    same(edit("Meet on Tuesday at noon", "Tuesday", nil, .after, to: "morning"), "Meet on Tuesday morning at noon", "after a word")
+    same(edit("Meet on Tuesday at noon", "Tuesday", nil, .after, to: " morning"), "Meet on Tuesday morning at noon", "a space that is there already")
+    same(edit("A good day", "good", nil, .before, to: "very"), "A very good day", "before a word")
+    same(edit("Meet on Tuesday.", "Tuesday", nil, .after, to: ", 5 May"), "Meet on Tuesday, 5 May.", "no space before a comma")
+    same(edit("See you.", nil, .lastSentence, .after, to: "Bring water."), "See you. Bring water.", "a sentence after the last one")
+    same(edit("Milk\nBread", nil, .lastLine, .after, to: "Eggs"), "Milk\nBread\nEggs", "a line after the last one")
+    same(edit("Milk\nBread\n", nil, .lastLine, .before, to: "Eggs"), "Milk\nEggs\nBread\n", "a line before it")
+    same(edit("One.\n\nTwo.", nil, .lastParagraph, .after, to: "Three."), "One.\n\nTwo.\n\nThree.", "a paragraph")
+    same(edit("Hello world", nil, .selection, .after, to: "big", selected: NSRange(location: 5, length: 0)), "Hello big world", "at the cursor")
+
+    // The last word, sentence, line, paragraph.
+    same(edit("See you on Tuesday.", nil, .lastWord, to: "Friday"), "See you on Friday.", "the last word, not its dot")
+    same(edit("See you on Tuesday.  \n", nil, .lastWord, to: ""), "See you on.  \n", "deleted")
+    same(edit("On va à l’école", nil, .lastWord, to: "arrivée"), "On va à l’arrivée", "after an elision")
+    let mail = "Hi Dr. Smith. I will be late, e.g. at 10.30. Can you wait? Thanks a lot!"
+    same(edit(mail, nil, .lastSentence, to: ""), "Hi Dr. Smith. I will be late, e.g. at 10.30. Can you wait?", "the last sentence")
+    same(edit("Hi. I met Dr. Smith at 10.30 today", nil, .lastSentence, to: "Bye."), "Hi. Bye.", "a dot in a title or a number ends nothing")
+    same(edit("First line.\nOne. “Two?” she said. ", nil, .lastSentence, to: ""), "First line.\nOne. “Two?” ", "the line break stays")
+    same(edit("終わりです。ありがとう。", nil, .lastSentence, to: ""), "終わりです。", "Japanese")
+    same(edit("Milk\nBread\nEggs\n", nil, .lastLine, to: ""), "Milk\nBread\n", "the last line")
+    same(edit("Milk\nBread", nil, .lastLine, to: "Rice"), "Milk\nRice", "replaced")
+    let long = String(repeating: "A sentence of this note goes on. ", count: 6)
+    refused(edit("Title\n" + long, nil, .lastLine, to: ""), "whole paragraph", "a line that fills the screen is not deleted by mistake")
+    same(edit("One.\n\nTwo\nlines.\n", nil, .lastParagraph, to: ""), "One.\n", "a paragraph between empty lines")
+    same(edit("One.\nTwo.", nil, .lastParagraph, to: ""), "One.", "a paragraph without them")
+    same(edit("One.\n\nTwo\nlines.", nil, .lastParagraph, to: "Three."), "One.\n\nThree.", "replaced")
+    refused(edit(" \n", nil, .lastWord, to: ""), "reads as empty", "nothing to find")
+
+    // The selection.
+    same(
+        edit("🎧 Meet on Tuesday", nil, .selection, to: "Friday", selected: NSRange(location: 11, length: 7)), "🎧 Meet on Friday",
+        "the selection, in UTF-16 units")
+    refused(edit("Meet", nil, .selection, to: "x", selected: NSRange(location: 2, length: 0)), "Nothing is selected", "no selection")
+    refused(edit("Meet", nil, .selection, to: "x"), "does not say", "an app that does not tell")
+
+    // What Holo sends, and the command line it becomes.
+    func read(_ args: [String: Any]) -> TextEdit? { try? TextEdit.read(args).get() }
+    check(read(["find": "Tuesday", "text": "Friday"]) == TextEdit(find: "Tuesday", text: "Friday"), "the smallest call")
+    check(read(["find": "", "part": "last_word", "insert": "", "text": ""]) == TextEdit(part: .lastWord, text: ""), "empty arguments are none")
+    check(read(["find": "Tuesday", "part": "selection", "text": "x"]) == TextEdit(find: "Tuesday", text: "x"), "the words win over the place")
+    for args in [
+        ["text": "x"], ["find": "x"], ["part": "first_word", "text": "x"], ["find": "x", "insert": "after", "text": ""],
+        ["find": "x", "insert": "in", "text": "y"],
+    ] {
+        check(read(args) == nil, "refused: \(args)")
+    }
+    let odd = TextEdit(find: "a/b\"c\\n", insert: .before, text: "1. - \n> é 🎧")
+    check(!odd.line.contains("\n") && TextEdit(json: String(odd.line.dropFirst("edittext ".count))) == odd, "the line holds any text: \(odd.line)")
+
+    // What changed between two texts, for undo.
+    let change = TextEdit.Change.between("Milk\nBread\nEggs", "Milk\nBread, butter\nEggs")
+    check(
+        change?.range == NSRange(location: 10, length: 0) && change?.text == ", butter" && change?.reversed.after == "Milk\nBread\nEggs",
+        "what was added: \(String(describing: change))")
+    check(TextEdit.Change.between("a", "a") == nil && TextEdit.Change.between("", "🎧")?.reversed.after == "", "nothing, and all")
+    check(TextEdit.around(NSRange(location: 30, length: 2), in: String(repeating: "🎧", count: 40)).hasPrefix("“…🎧"), "no sign is cut in two")
+}
+
+// MARK: "undo that"
+
+func undoRuleChecks() {
+    typealias Rule = UndoRule
+    func plan(_ change: Rule.Change, holds: Bool = false, inFront: Bool = true, typed: Bool = false) -> Rule.Plan {
+        Rule(change: change, holds: holds, inFront: inFront, typedSince: typed).plan
+    }
+    check(plan(.text, holds: true) == .restore, "words that Hover changed come back")
+    check(plan(.text, holds: true, inFront: false, typed: true) == .restore, "wherever the user is, as long as the text is what Hover left")
+    check(plan(.text) == .press && plan(.keys) == .press, "else ⌘Z, once")
+    check(plan(.text, typed: true) == .refuse(.typed) && plan(.keys, typed: true) == .refuse(.typed), "never the user's own typing")
+    check(plan(.keys, inFront: false) == .refuse(.elsewhere) && plan(.text, inFront: false) == .refuse(.elsewhere), "nor in another app")
+    check(plan(.keys, holds: true) == .press, "a text that was not read cannot be put back")
+    for effect in [.send, .delete, .buy, .publish, .call, .other, nil] as [Rule.Effect?] {
+        check(plan(.final(effect), holds: true) == .refuse(.final(effect)), "what is sent, deleted or bought stays so")
+    }
+    check(
+        plan(.nothing) == .refuse(.nothing) && plan(.other) == .refuse(.other) && plan(.background) == .refuse(.background), "nothing, a click, the background")
+
+    for keys in [["cmd", "v"], ["cmd", "x"], ["cmd", "b"], ["delete"], ["alt", "backspace"], ["cmd", "shift", "z"]] {
+        check(Rule.reads(keys) == .edits, "edits: \(keys)")
+    }
+    for keys in [["left"], ["shift", "right"], ["cmd", "c"], ["cmd", "a"], ["Command", "S"], ["escape"], ["cmd", "up"]] {
+        check(Rule.reads(keys) == .looks, "changes nothing: \(keys)")
+    }
+    for keys in [["return"], ["e"], ["cmd", "w"], ["cmd", "z"], ["cmd", "n"], ["ctrl", "k"], ["space"], ["cmd", "return"]] {
+        check(Rule.reads(keys) == .acts, "does something else: \(keys)")
+    }
+
+    check(Rule.restored(old: "Tuesday", new: "Friday", app: "Notes", french: false) == "I put back “Tuesday” in place of “Friday” in Notes.", "a word replaced")
+    check(Rule.restored(old: "", new: " morning", app: "Notes", french: true) == "J’ai retiré « morning » dans Notes.", "words added")
+    check(Rule.restored(old: "A\nB", new: "", app: nil, french: false) == "I put “A B” back.", "words deleted")
+    let refusals: [Rule.Refusal] = [
+        .nothing, .final(.send), .final(.delete), .final(.buy), .final(.publish), .final(.call), .final(.other), .final(nil), .typed, .elsewhere, .other,
+        .background,
+    ]
+    for french in [true, false] {
+        let told = refusals.map { Rule.told($0, app: "Mail", french: french) }
+        // The two last effects are told alike.
+        check(Set(told).count == refusals.count - 1 && told.allSatisfy { !$0.contains("?") && $0.count < 130 }, "each refusal says why: \(told)")
+    }
+
+    // Keys that select, for an app that takes no other order.
+    let text = "🎉 Meet on Tuesday at noon"
+    func keys(_ words: String, from cursor: Int?) -> KeySelection? {
+        KeySelection((text as NSString).range(of: words), in: text, from: cursor.map { NSRange(location: $0, length: 0) })
+    }
+    let last = keys("noon", from: nil)
+    check(last?.end == "down" && last?.moves.count == 0 && last?.extends.key == "left" && last?.extends.count == 4, "from the end: \(String(describing: last))")
+    let first = keys("Meet", from: nil)
+    check(
+        first?.end == "up" && first?.moves.count == 2 && first?.moves.key == "right" && first?.extends.count == 4,
+        "an emoji is one key: \(String(describing: first))")
+    let near = keys("Tuesday", from: 11)
+    check(
+        near?.end == nil && near?.moves.count == 0 && near?.extends.key == "right" && near?.extends.count == 7, "from the cursor: \(String(describing: near))")
+    let far = String(repeating: "word ", count: 100)
+    check(KeySelection(NSRange(location: 250, length: 4), in: far, from: nil) == nil, "too far for keys")
+    check(KeySelection(NSRange(location: 900, length: 4), in: far, from: nil) == nil, "outside the text")
+}

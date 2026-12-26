@@ -60,6 +60,11 @@ import ApplicationServices
     private var sendUsed = false
     private var opened: (effect: ActionGate.Effect, at: TimeInterval)?
 
+    /// The action let go last had an effect that the user agreed to. The effect is not known when nobody could judge it.
+    struct Passed { let undone: UndoRule.Effect? }
+    var passed: Passed?
+    private func passes(_ effect: ActionGate.Effect?) { passed = Passed(undone: effect.map { UndoRule.Effect(rawValue: $0.rawValue) ?? .other }) }
+
     /// A new request.
     func begin() { declined = []; sendUsed = false; opened = nil }
     /// The user spoke: what they refused may be wanted now.
@@ -91,13 +96,13 @@ import ApplicationServices
                 action = Action(tool: tool, deed: .drop, reading: trash ? .asks(.delete) : .free, point: (x, y))
             case .click(let x?, let y?, .left, _, _):
                 action = await click(tool, x: x, y: y, element: element, witness: witness, frame: frame, app: app, window: window)
-            case .press, .type, .typeReplacing, .typeAppending:
+            case .press, .type, .typeReplacing, .typeAppending, .edit:
                 // The keys left in this call, in the field the click has put the focus in.
                 let rest = Array(lines[index...])
                 guard ActionGate.matters(rest) else { return action }
                 let there = action.focus ?? focus(pid)
                 let text =
-                    lines.contains { $0.hasPrefix("type ") || $0.hasPrefix("replacetext ") || $0.hasPrefix("appendtext ") } ? args["text"] as? String : nil
+                    lines.contains { l in ["type ", "replacetext ", "appendtext ", "edittext "].contains(where: l.hasPrefix) } ? args["text"] as? String : nil
                 let breaks = LineBreak.kind(app: app, window: window, field: [there.label]) == .full
                 let reading = ActionGate.keys(rest, in: there, mail: mail, breaksLines: breaks)
                 let pressed = rest.compactMap { $0.hasPrefix("press ") ? String($0.dropFirst(6)) : nil }.joined(separator: ", ")
@@ -122,7 +127,7 @@ import ApplicationServices
             action.focus = ActionGate.Focus.of(witness.ref, app: NSRunningApplication(processIdentifier: witness.identity.pid))
             action.inDialog = { ActionGate.Focus.surroundings(of: witness.ref).dialog }
             guard !witness.identity.isField, witness.identity.role != "AXComboBox" else { return action }
-        } else if tool == "write" {
+        } else if HoloTools.writes(tool) {
             action.focus = ActionGate.Focus(
                 kind: ActionGate.Focus.field(role: "AXTextField", subrole: "", names: [element], window: window, app: app, page: true, browser: true),
                 label: element, oneLine: false)
@@ -130,7 +135,7 @@ import ApplicationServices
         let written = await ClickGuard.words { [jpeg = frame.jpeg] in ClickGuard.text(at: x, y, in: jpeg) }
         let name = [witness?.identity.label, written, element].compactMap { $0 }.first { !$0.isEmpty } ?? ""
         // The words in a field are the user's: only a plain button name is worth a look when a write says it is a field.
-        if tool == "write" ? (written.map { $0.count < 24 && HoloTools.isRisky($0) } ?? false) : name.isEmpty || ActionGate.mayMatter(name) {
+        if HoloTools.writes(tool) ? (written.map { $0.count < 24 && HoloTools.isRisky($0) } ?? false) : name.isEmpty || ActionGate.mayMatter(name) {
             action = Action(
                 tool: tool, deed: .click(name), reading: .unsure(action: "click: " + (name.isEmpty ? "the marked element" : name)), point: (x, y),
                 focus: action.focus,
@@ -157,8 +162,8 @@ import ApplicationServices
         case .humanCheck: return .humanCheck
         case let known?:
             guard !declined.contains(known) else { return .insists }
-            if known == .send, scene.agreedToSend, !sendUsed { sendUsed = true; return .go }
-            if let confirms, confirms.effect == known, ProcessInfo.processInfo.systemUptime - confirms.at < 60, action.inDialog() { return .go }
+            if known == .send, scene.agreedToSend, !sendUsed { sendUsed = true; passes(known); return .go }
+            if let confirms, confirms.effect == known, ProcessInfo.processInfo.systemUptime - confirms.at < 60, action.inDialog() { passes(known); return .go }
         case nil: break
         }
         // Code knows the effect, Holo knows the names: "Send this email to Camille?"
@@ -191,6 +196,7 @@ import ApplicationServices
         guard Self.same(place, scene.place()), same(action, seen: scene.frame, before: before, now: now, background: scene.background) else {
             return .held(ActionGate.moved)
         }
+        passes(effect)
         if let effect { opened = action.inDialog() ? nil : (effect, ProcessInfo.processInfo.systemUptime) }
         return .agreed
     }

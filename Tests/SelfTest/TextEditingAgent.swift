@@ -41,3 +41,91 @@ func controlAnswerChecks() {
         check(AXRead.Miss(error) == .nothing, "\(error.rawValue) is an answer")
     }
 }
+
+/// `edit_text` and "undo that" through the agent and the executor. No field is read: a self-test has none of its own.
+@MainActor func textEditAgentChecks() async {
+    let screen = Frame(jpeg: Data(), pixelSize: CGSize(width: 1000, height: 1000), bounds: CGRect(x: 0, y: 0, width: 1000, height: 1000), displayID: 0)
+    func offline() -> Agent {
+        let agent = Agent()
+        _ = agent.connect("offline")
+        agent.withoutPointer = { _ in nil }
+        agent.settings.hybridControls = false; agent.settings.judgeRisky = false; agent.settings.clickGuard = false
+        agent.settings.voiceReplies = false; agent.settings.taskEvidence = false
+        agent.windowInFront = { "Notes" }
+        return agent
+    }
+    func edit(_ arguments: String, editing: Bool, focus: ActionGate.Focus, yes: Bool? = nil) async -> (sent: [String], asked: Int) {
+        let agent = offline()
+        var sent: [String] = [], asked = 0
+        agent.caretAim = { _, whole in editing ? CaretAim(wholeField: whole) : nil }
+        agent.guardrail.focus = { _ in focus }
+        if let yes {
+            agent.asks.standIn = { _ in
+                asked += 1; return yes
+            }
+        }
+        agent.executor.standIn = { sent.append($0) }
+        _ = await agent.attempt(.init(id: "1", name: "edit_text", arguments: arguments), request: "Change Tuesday to Friday", frame: screen)
+        return (sent, asked)
+    }
+    let note = ActionGate.Focus(kind: .text, label: "Note"), chat = ActionGate.Focus(kind: .chat, label: "Message Camille", oneLine: true)
+    let there = #"{"find": "Tuesday", "text": "Friday", "element": "Note", "x": 300, "y": 400}"#, line = #"edittext {"find":"Tuesday","text":"Friday"}"#
+    let inside = await edit(there, editing: true, focus: note), outside = await edit(there, editing: false, focus: note)
+    check(inside.sent == [line], "a text that has the cursor is not clicked: \(inside.sent)")
+    check(outside.sent == ["click 300,400", line], "another one is: \(outside.sent)")
+    // Typed as a last resort, a line break is return: asked about like the same text in a write.
+    let breaks = #"{"find": "Tuesday", "text": "one\ntwo"}"#
+    for yes in [nil, false, true] as [Bool?] {
+        let (sent, asked) = await edit(breaks, editing: true, focus: chat, yes: yes)
+        check(sent.isEmpty == (yes != true) && asked == (yes == nil ? 0 : 1), "a line break where return sends, answer \(String(describing: yes)): \(sent)")
+    }
+    let plain = await edit(#"{"find": "Tuesday", "text": "Friday"}"#, editing: true, focus: chat, yes: false)
+    check(plain.sent == [line] && plain.asked == 0, "changing a word of a draft sends nothing, and does not ask")
+    check(
+        Agent.typesBlind("edit_text", lines: [line]) && !Agent.typesBlind("edit_text", lines: ["click 1,1", line]), "not in a window that is hidden from Holo")
+    check(!BackgroundRequest.permits("edit_text", browser: false), "not in the background")
+    check(
+        ActionGate.Focus.isTerminal("com.apple.Terminal") && !ActionGate.Focus.isTerminal("com.apple.Notes") && !ActionGate.Focus.isTerminal(nil), "terminals")
+
+    // What "undo that" is about.
+    func after(_ steps: (ChangeKeeper) -> Void) -> UndoRule.Change? {
+        let keeper = ChangeKeeper()
+        steps(keeper)
+        return keeper.last?.change
+    }
+    check(after { _ in } == nil, "nothing yet")
+    check(
+        after {
+            $0.note(.keys); $0.note(.other)
+        } == .keys, "a click after the edit is a step of the same request")
+    check(
+        after {
+            $0.note(.keys); $0.newRequest(); $0.note(.other)
+        } == .other, "a click for the next request is what was done last")
+    check(
+        after {
+            $0.note(.keys); $0.note(.final(.send))
+        } == .final(.send), "a message sent after it is not taken back")
+    check(
+        after {
+            $0.note(.final(.send)); $0.note(.other)
+        } == .final(.send), "nor by what followed")
+    check(
+        after {
+            $0.note(.final(.send)); $0.note(.keys)
+        } == .keys, "an edit after that is")
+    check(
+        after {
+            $0.note(.keys); $0.forget()
+        } == nil, "undone once")
+    let agent = offline()
+    let batch = await agent.executor.run(["undo"], on: screen, step: 0)
+    check(batch.finished == nil && batch.failed, "the lines of a self-test go nowhere")
+    agent.executor.undo.note(.final(.send))
+    let reached = InputDriver.reached
+    InputDriver.reached = nil
+    // Sent: no key is pressed, so none reaches the Mac.
+    let sent = await agent.executor.run(["undo", "undo fr"], on: screen, step: 0)
+    InputDriver.reached = reached
+    check(sent.finished == UndoRule.told(.final(.send), app: agent.executor.undo.last?.app, french: false) && !sent.failed, "the user is told: \(sent.report)")
+}
