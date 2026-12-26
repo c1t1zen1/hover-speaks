@@ -34,6 +34,12 @@ struct ModelPage: View {
     @State private var inUse = Source.h
     @State private var fallback = Preferences.fallbackToH
 
+    /// Written out: the private state would make the generated one private.
+    init(model: SetupModel, close: (() -> Void)? = nil) {
+        self.model = model
+        self.close = close
+    }
+
     private var tried: Tried { Tried(address: address, model: name, key: key) }
     private var url: URL? { ServerAddress.parse(address) }
 
