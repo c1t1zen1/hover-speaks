@@ -1,32 +1,45 @@
-name: Compile
-# A quick answer for work branches: does it compile on a Mac, and do the self-tests pass? CI runs everything else.
-# Three kinds of runner, because those with Apple silicon can take half an hour to start: the first to answer is enough.
+name: Apps
+# The app itself and its tests in real apps. They need Apple silicon: Hover draws with Metal, which the Intel runners lack.
 on:
   push:
-    branches: ['hs/**']
+    branches: ['hs/apps']
 permissions:
   contents: read
 concurrency:
-  group: compile-${{ github.ref }}
+  group: apps-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  compile:
+  apps:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15, macos-15-intel]
+        os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode 26
+        run: X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -1); sudo xcode-select -s "$X"; echo "HOVER_SDK=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+      - name: The app as the README builds it, and it stays open
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -1); sudo xcode-select -s "$X"
-          swift --version; xcrun --show-sdk-version
-      - name: Compile for Apple silicon
-        run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
-      - name: Self-tests
+          mkdir -p shots; scripts/signing.sh; scripts/build.sh --run
+          sleep 15; screencapture -x shots/desktop.png || true
+          pgrep -lx HoverSpeaks
+          scripts/quit.sh; ! pgrep -x HoverSpeaks
+      - name: Text editing in TextEdit and Safari
+        if: always()
+        run: CI=true Tests/Editing/run.sh
+      - name: Settings pages as pictures
+        if: always()
+        continue-on-error: true
         run: |
-          # Hover is built for Apple silicon only. On an Intel runner, the tests are compiled for Intel.
-          if [ "$(uname -m)" = x86_64 ]; then sed -i '' 's/arm64-apple-macos/x86_64-apple-macos/' scripts/compile.sh scripts/test.sh; rm -rf .build; fi
-          HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
+          HOVER_NO_ELEVENLABS_CLI=1 HOVER_PREVIEW=1 HOVER_DEBUG=1 scripts/build.sh
+          "build/Hover Speaks.app/Contents/MacOS/HoverSpeaks" --snapshot-setup "$PWD/shots" & P=$!; sleep 45; kill $P 2>/dev/null || true; ls shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps-${{ matrix.os }}
+          path: |
+            shots
+            build/Editing
+          retention-days: 3
