@@ -257,7 +257,8 @@ screenshots”. It sees every file, also those off the screen.
 During a desktop task Hover checks the native macOS Accessibility control under a proposed
 click when one is available. The first lookup overlaps local text recognition. After the pointer
 moves and any confirmation finishes, the same control must still be there. A correction can target a unique nearby
-control with the requested label in the same window. Hover checks the corrected
+control with the requested label in the same window, or the one right next to the point when others with that label are
+much further away. Hover checks the corrected
 coordinates, including the risk assessment and final identity check. Custom canvases and other
 areas without supported controls keep the visual path. A reference such as “this button” or
 “cette case” can include the label under the pointer from the current app. Launch with

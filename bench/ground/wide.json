@@ -1,0 +1,1122 @@
+[
+ {
+  "image": "wide-2560.png",
+  "task": "Click the View menu in the menu bar",
+  "box": [
+   43,
+   0.3,
+   58.5,
+   15.6
+  ],
+  "size": [
+   40,
+   22
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the Window menu in the menu bar",
+  "box": [
+   83.3,
+   0.3,
+   106,
+   15.6
+  ],
+  "size": [
+   58,
+   22
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Sync in the menu bar at the top right",
+  "box": [
+   954.8,
+   0.3,
+   970.6,
+   15.6
+  ],
+  "size": [
+   40,
+   22
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Forward in the mail toolbar",
+  "box": [
+   38.9,
+   43.4,
+   60.3,
+   55.9
+  ],
+  "size": [
+   55,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Flag in the mail toolbar",
+  "box": [
+   102.7,
+   43.4,
+   116,
+   55.9
+  ],
+  "size": [
+   34,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Print in the mail toolbar",
+  "box": [
+   135.1,
+   43.4,
+   149.2,
+   55.9
+  ],
+  "size": [
+   36,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the Drafts tab in Mail",
+  "box": [
+   40.3,
+   64.6,
+   58.7,
+   79.2
+  ],
+  "size": [
+   47,
+   21
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the garden club",
+  "box": [
+   306.5,
+   95.5,
+   322.5,
+   108
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Archive on the message from the bike repair shop",
+  "box": [
+   324.1,
+   128.8,
+   344.1,
+   141.3
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the tennis league",
+  "box": [
+   306.5,
+   162.2,
+   322.5,
+   174.7
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the library",
+  "box": [
+   306.5,
+   228.8,
+   322.5,
+   241.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Archive on the message from the parent council",
+  "box": [
+   324.1,
+   278.8,
+   344.1,
+   291.3
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the running club",
+  "box": [
+   306.5,
+   312.2,
+   322.5,
+   324.7
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the bus company",
+  "box": [
+   306.5,
+   378.8,
+   322.5,
+   391.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the apple orchard",
+  "box": [
+   306.5,
+   445.5,
+   322.5,
+   458
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Archive on the message from the pharmacy",
+  "box": [
+   324.1,
+   495.5,
+   344.1,
+   508
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Reply on the message from the chess club",
+  "box": [
+   306.5,
+   528.8,
+   322.5,
+   541.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Archive on the message from the travel desk",
+  "box": [
+   324.1,
+   562.2,
+   344.1,
+   574.7
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click page 7 under the mail list",
+  "box": [
+   271.4,
+   599,
+   280,
+   612.8
+  ],
+  "size": [
+   22,
+   20
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click page 12 under the mail list",
+  "box": [
+   320.2,
+   599,
+   328.8,
+   612.8
+  ],
+  "size": [
+   22,
+   20
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Sum in the sheet toolbar",
+  "box": [
+   383.9,
+   42,
+   397.6,
+   54.5
+  ],
+  "size": [
+   35,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click cell A1 in the budget sheet",
+  "box": [
+   362.9,
+   89.6,
+   384.8,
+   102.1
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click cell K3 in the budget sheet",
+  "box": [
+   581.6,
+   114.6,
+   603.5,
+   127.1
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click cell D14 in the budget sheet",
+  "box": [
+   428.5,
+   252.1,
+   450.4,
+   264.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click cell B22 in the budget sheet",
+  "box": [
+   384.8,
+   352.1,
+   406.6,
+   364.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click cell L28 in the budget sheet",
+  "box": [
+   603.5,
+   427.1,
+   625.4,
+   439.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the next-month arrow in the small calendar",
+  "box": [
+   747.8,
+   47.2,
+   754.3,
+   59.7
+  ],
+  "size": [
+   17,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click 3 in the small calendar",
+  "box": [
+   726.2,
+   78.5,
+   735.5,
+   95.1
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click 17 in the small calendar",
+  "box": [
+   726.2,
+   111.8,
+   735.5,
+   128.5
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click 26 in the small calendar",
+  "box": [
+   744.9,
+   128.5,
+   754.3,
+   145.1
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the Display tab in Settings",
+  "box": [
+   375.6,
+   532.6,
+   396.7,
+   547.2
+  ],
+  "size": [
+   54,
+   21
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Choose Large under Text size in Settings",
+  "box": [
+   410.7,
+   568.8,
+   429.9,
+   582.6
+  ],
+  "size": [
+   49,
+   20
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Tick the Grid box in Settings",
+  "box": [
+   355.1,
+   603.5,
+   371.1,
+   617.4
+  ],
+  "size": [
+   41,
+   20
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Untick the Ruler box in Settings",
+  "box": [
+   377.3,
+   603.5,
+   395.4,
+   617.4
+  ],
+  "size": [
+   46,
+   20
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Apply in Settings",
+  "box": [
+   647.4,
+   957.6,
+   663.7,
+   970.1
+  ],
+  "size": [
+   42,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the FAQ link in the document",
+  "box": [
+   849.3,
+   555.6,
+   860.7,
+   568.8
+  ],
+  "size": [
+   29,
+   19
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the map link in the document",
+  "box": [
+   689.5,
+   568.8,
+   701.4,
+   581.9
+  ],
+  "size": [
+   31,
+   19
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click the policy link in the document",
+  "box": [
+   815.2,
+   568.8,
+   831,
+   581.9
+  ],
+  "size": [
+   41,
+   19
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click Help in the status bar at the bottom left",
+  "box": [
+   2.3,
+   985.1,
+   16.4,
+   997.6
+  ],
+  "size": [
+   36,
+   18
+  ]
+ },
+ {
+  "image": "wide-2560.png",
+  "task": "Click 100% in the status bar at the bottom right",
+  "box": [
+   981.6,
+   985.1,
+   997.7,
+   997.6
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the View menu in the menu bar",
+  "box": [
+   32,
+   0.3,
+   43.5,
+   15.6
+  ],
+  "size": [
+   40,
+   22
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the Window menu in the menu bar",
+  "box": [
+   62,
+   0.3,
+   78.9,
+   15.6
+  ],
+  "size": [
+   58,
+   22
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Sync in the menu bar at the top right",
+  "box": [
+   966.4,
+   0.3,
+   978.1,
+   15.6
+  ],
+  "size": [
+   40,
+   22
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Forward in the mail toolbar",
+  "box": [
+   28.9,
+   43.4,
+   44.8,
+   55.9
+  ],
+  "size": [
+   55,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Flag in the mail toolbar",
+  "box": [
+   76.4,
+   43.4,
+   86.4,
+   55.9
+  ],
+  "size": [
+   34,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Print in the mail toolbar",
+  "box": [
+   100.5,
+   43.4,
+   111,
+   55.9
+  ],
+  "size": [
+   36,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the Drafts tab in Mail",
+  "box": [
+   30,
+   64.6,
+   43.7,
+   79.2
+  ],
+  "size": [
+   47,
+   21
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the garden club",
+  "box": [
+   228.1,
+   95.5,
+   240,
+   108
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Archive on the message from the bike repair shop",
+  "box": [
+   241.2,
+   128.8,
+   256.1,
+   141.3
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the tennis league",
+  "box": [
+   228.1,
+   162.2,
+   240,
+   174.7
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the library",
+  "box": [
+   228.1,
+   228.8,
+   240,
+   241.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Archive on the message from the parent council",
+  "box": [
+   241.2,
+   278.8,
+   256.1,
+   291.3
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the running club",
+  "box": [
+   228.1,
+   312.2,
+   240,
+   324.7
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the bus company",
+  "box": [
+   228.1,
+   378.8,
+   240,
+   391.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the apple orchard",
+  "box": [
+   228.1,
+   445.5,
+   240,
+   458
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Archive on the message from the pharmacy",
+  "box": [
+   241.2,
+   495.5,
+   256.1,
+   508
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Reply on the message from the chess club",
+  "box": [
+   228.1,
+   528.8,
+   240,
+   541.3
+  ],
+  "size": [
+   41,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Archive on the message from the travel desk",
+  "box": [
+   241.2,
+   562.2,
+   256.1,
+   574.7
+  ],
+  "size": [
+   51,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click page 7 under the mail list",
+  "box": [
+   202,
+   599,
+   208.3,
+   612.8
+  ],
+  "size": [
+   22,
+   20
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click page 12 under the mail list",
+  "box": [
+   238.3,
+   599,
+   244.7,
+   612.8
+  ],
+  "size": [
+   22,
+   20
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Sum in the sheet toolbar",
+  "box": [
+   285.7,
+   42,
+   295.9,
+   54.5
+  ],
+  "size": [
+   35,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click cell A1 in the budget sheet",
+  "box": [
+   270.1,
+   89.6,
+   286.3,
+   102.1
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click cell K3 in the budget sheet",
+  "box": [
+   432.8,
+   114.6,
+   449.1,
+   127.1
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click cell D14 in the budget sheet",
+  "box": [
+   318.9,
+   252.1,
+   335.2,
+   264.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click cell B22 in the budget sheet",
+  "box": [
+   286.3,
+   352.1,
+   302.6,
+   364.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click cell L28 in the budget sheet",
+  "box": [
+   449.1,
+   427.1,
+   465.4,
+   439.6
+  ],
+  "size": [
+   56,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the next-month arrow in the small calendar",
+  "box": [
+   812.3,
+   47.2,
+   817.2,
+   59.7
+  ],
+  "size": [
+   17,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click 3 in the small calendar",
+  "box": [
+   796.2,
+   78.5,
+   803.2,
+   95.1
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click 17 in the small calendar",
+  "box": [
+   796.2,
+   111.8,
+   803.2,
+   128.5
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click 26 in the small calendar",
+  "box": [
+   810.2,
+   128.5,
+   817.2,
+   145.1
+  ],
+  "size": [
+   24,
+   24
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the Display tab in Settings",
+  "box": [
+   279.5,
+   532.6,
+   295.2,
+   547.2
+  ],
+  "size": [
+   54,
+   21
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Choose Large under Text size in Settings",
+  "box": [
+   305.7,
+   568.8,
+   320,
+   582.6
+  ],
+  "size": [
+   49,
+   20
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Tick the Grid box in Settings",
+  "box": [
+   264.2,
+   603.5,
+   276.1,
+   617.4
+  ],
+  "size": [
+   41,
+   20
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Untick the Ruler box in Settings",
+  "box": [
+   280.8,
+   603.5,
+   294.2,
+   617.4
+  ],
+  "size": [
+   46,
+   20
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Apply in Settings",
+  "box": [
+   485.2,
+   957.6,
+   497.4,
+   970.1
+  ],
+  "size": [
+   42,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the FAQ link in the document",
+  "box": [
+   635.6,
+   63.9,
+   644,
+   77.1
+  ],
+  "size": [
+   29,
+   19
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the map link in the document",
+  "box": [
+   733.6,
+   63.9,
+   742.5,
+   77.1
+  ],
+  "size": [
+   31,
+   19
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click the policy link in the document",
+  "box": [
+   599.1,
+   77.1,
+   610.8,
+   90.3
+  ],
+  "size": [
+   41,
+   19
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click Help in the status bar at the bottom left",
+  "box": [
+   1.7,
+   985.1,
+   12.2,
+   997.6
+  ],
+  "size": [
+   36,
+   18
+  ]
+ },
+ {
+  "image": "wide-3440.png",
+  "task": "Click 100% in the status bar at the bottom right",
+  "box": [
+   986.3,
+   985.1,
+   998.3,
+   997.6
+  ],
+  "size": [
+   41,
+   18
+  ]
+ }
+]

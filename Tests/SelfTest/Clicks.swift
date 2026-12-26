@@ -395,3 +395,15 @@ import Foundation
             && HoloTools.translate(name: "hotkey", args: ["keys": "['cmd', 'l']"]).lines == ["press cmd+l"],
         "a list written as text (\"[\\\"Enter\\\"]\") is read as keys")
 }
+
+// Where a drag may begin and end.
+@MainActor func dragEndChecks() {
+    let start = CGPoint(x: 100, y: 100), end = CGPoint(x: 400, y: 300)
+    func why(_ covered: CGPoint...) -> String? {
+        Executor.dragRefusal(from: start, to: end) { covered.contains($0) ? "That point is covered by Hover's own panel." : nil }
+    }
+    check(why() == nil, "both ends are what Holo saw")
+    check(why(start)?.contains("where it starts. That point is covered") == true, "not from Hover's own panel")
+    check(why(end)?.contains("where it ends. That point is covered") == true, "nor onto it")
+    check(why(start, end)?.contains("starts") == true, "the start is told first")
+}

@@ -428,6 +428,37 @@ await scenario("question then yes") {
     run.checkQuiet("question then yes")
 }
 
+await scenario("same names") {
+    // Which of the controls with one name takes the click, in a page too large to be searched as a whole. Nothing is clicked.
+    let pid = await open(safari, "http://127.0.0.1:18233/same-names.html")
+    _ = await until(30) { await pageCheck()["detail"] != nil }
+    func boxes(_ name: String) -> [CGRect] {
+        elements(pid).filter { AXRead.string($0, kAXRoleAttribute) == "AXButton" && names($0).contains(name) }.compactMap(AXRead.rect)
+            .sorted { $0.minY < $1.minY }
+    }
+    /// A click a little to the left of the first control with this name.
+    func beside(_ name: String, _ described: String, up: CGFloat = 0) -> AXTarget.Resolution? {
+        guard let first = boxes(name).first else { return nil }
+        let result = AXTarget.resolve(point: CGPoint(x: first.minX - 6, y: first.midY + up), described: described, pid: pid)
+        print("  \(described): \(result.kind) \(result.element?.description ?? "") in \(Int(result.ms)) ms, others \(result.others)")
+        return result
+    }
+    let edit = boxes("Edit"), preview = boxes("Preview"), delete = boxes("Delete")
+    check(edit.count == 2 && preview.count == 2 && delete.count == 2, "same names: the page is there")
+    if let window = windows(pid).first, let first = edit.first {
+        let all = AXTarget.controls(pid: pid, around: first.origin, within: 220, inWindow: window)
+        print("  the whole window: \(all.isEmpty ? "too large" : "\(all.count) controls")")
+    }
+    for words in ["Edit button", "the blue Edit button"] {
+        let near = beside("Edit", words)
+        check(near?.kind == .snapped && near?.element?.frame == edit.first, "same names: “\(words)” is the one next to the point")
+    }
+    let between = beside("Preview", "Preview button", up: 18)
+    check(between?.kind != .snapped, "same names: no guess between two")
+    let risky = beside("Delete", "Delete button")
+    check(risky?.kind != .snapped, "same names: nothing that deletes is chosen by distance")
+}
+
 await scenario("list") {
     // A page's list opens as a system menu.
     _ = await open(safari, "http://127.0.0.1:18233/list.html")

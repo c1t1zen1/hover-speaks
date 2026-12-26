@@ -51,8 +51,10 @@ Every way to act goes through the same check, just before it happens:
 | Instant command, script | Each line, as above |
 | Background mode | The same. The question names the app, since you are looking at another one |
 
-When Holo's point misses a control, Hover may move the click to the one nearby control its description names. A control
-that sends, deletes or pays is only taken by its exact name.
+When Holo's point misses a control, Hover may move the click to the one nearby control its description names. When several
+have that name, it takes one only if it is within 24 points and the next is much further away; otherwise nothing is clicked and
+Holo is told where each one is. A control that sends, deletes or pays is only taken by its exact name, and never by distance.
+A drag goes only if both its ends are on something Holo saw: not on Hover's own panel or a hidden window.
 
 Several actions in one answer of the model: after a question, the ones that follow are dropped and Holo looks again. The
 check does not depend on which model answers. When the judge has no answer after one retry on another model, Hover asks you. Holo

@@ -203,10 +203,10 @@ public enum AXTarget {
     static func window(of e: AXUIElement) -> AXUIElement? { attribute(e, kAXWindowAttribute) ?? attribute(e, kAXTopLevelUIElementAttribute) }
 
     /// Every named control of a window (or of the app's windows), closest to `near` first, within a node and
-    /// time budget so a huge page cannot hold the click up.
+    /// time budget so a huge page cannot hold the click up. `nearOnly`: what is further than `radius` is left out, with all it holds.
     public static func controls(
         pid: pid_t, around near: CGPoint, within radius: CGFloat = 320,
-        maxNodes: Int = 3000, budget: TimeInterval = 0.08, inWindow: AXUIElement? = nil
+        maxNodes: Int = 3000, budget: TimeInterval = 0.08, inWindow: AXUIElement? = nil, nearOnly: Bool = false
     ) -> [AXElement] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeout)
@@ -220,17 +220,53 @@ public enum AXTarget {
         while let node = stack.popLast(), seen < maxNodes, ProcessInfo.processInfo.systemUptime < deadline {
             seen += 1
             AXUIElementSetMessagingTimeout(node, timeout)
+            // One short request: most rows of a long list end here.
+            if nearOnly, let frame = place(node), !frame.insetBy(dx: -radius, dy: -radius).contains(near) { continue }
             guard let r = read(node) else { continue }
             if r.isSecure { continue }
             // Off this area: a container whose frame is known and far away is not walked.
             let far = r.frame.width > 0 && r.frame.height > 0 && !r.frame.insetBy(dx: -radius, dy: -radius).contains(near)
             if inWindow == nil && far && r.role != "AXWindow" { continue }
             if r.actionable, !r.name.isEmpty || r.isText, r.frame.width > 1, r.frame.height > 1 { found.append(r) }
-            if let children: [AXUIElement] = attribute(node, kAXChildrenAttribute) { stack.append(contentsOf: children.reversed()) }
+            // A long table knows which of its rows are on the screen.
+            let rows: [AXUIElement]? = nearOnly && ["AXTable", "AXOutline"].contains(r.role) ? attribute(node, kAXVisibleRowsAttribute) : nil
+            if let rows, !rows.isEmpty {
+                stack.append(contentsOf: rows.reversed())
+            } else if let children: [AXUIElement] = attribute(node, kAXChildrenAttribute) {
+                stack.append(contentsOf: children.reversed())
+            }
         }
         // A truncated search cannot prove that a nearby name is unique.
         if inWindow != nil, !stack.isEmpty { return [] }
         return found.sorted { hypot($0.center.x - near.x, $0.center.y - near.y) < hypot($1.center.x - near.x, $1.center.y - near.y) }
+    }
+
+    /// The smallest container around `e` that holds everything within `radius` of a point, or its window.
+    static func surroundings(of e: AXUIElement, at p: CGPoint, within radius: CGFloat, window: AXUIElement) -> AXUIElement {
+        let around = CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius, height: 2 * radius)
+        let area = place(window).map { around.intersection($0) } ?? around
+        guard !area.isEmpty else { return window }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.04
+        var node = e
+        while ProcessInfo.processInfo.systemUptime < deadline, let parent: AXUIElement = attribute(node, kAXParentAttribute), !CFEqual(parent, window) {
+            AXUIElementSetMessagingTimeout(parent, timeout)
+            if place(parent)?.contains(area) == true { return parent }
+            node = parent
+        }
+        return window
+    }
+
+    /// Where an element is, in one request. Nil when it does not say, or has no size.
+    private static func place(_ e: AXUIElement) -> CGRect? {
+        var values: CFArray?
+        let names = [kAXPositionAttribute, kAXSizeAttribute] as [CFString]
+        guard AXUIElementCopyMultipleAttributeValues(e, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
+            let list = values as? [Any], list.count == 2, list.allSatisfy({ CFGetTypeID($0 as CFTypeRef) == AXValueGetTypeID() })
+        else { return nil }
+        var point = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(list[0] as! AXValue, .cgPoint, &point), AXValueGetValue(list[1] as! AXValue, .cgSize, &size), size.width > 0, size.height > 0
+        else { return nil }
+        return CGRect(origin: point, size: size)
     }
 
     // MARK: matching
@@ -266,6 +302,8 @@ public enum AXTarget {
         public var element: AXElement?
         /// What was at Holo's point, when it was not the control that takes the click.
         public var under: AXElement?
+        /// Where the controls with the right name are, the nearest first, when none of them can be chosen.
+        var others: [CGPoint] = []
         public var ms: Double
     }
 
@@ -287,28 +325,46 @@ public enum AXTarget {
             // A control without a name (an icon button): Holo aimed at it, pixels decide.
             if hit.name.isEmpty { return Resolution(kind: .unnamed, element: hit, ms: ms()) }
         }
-        // A correction must stay in the same window and be unambiguous. Distance alone
-        // cannot break ties, and word overlap cannot distinguish "Next" from "Previous".
+        // A correction must stay in the same window and be unambiguous (ControlChoice). Word overlap cannot
+        // distinguish "Next" from "Previous".
         if !hit.isSecure, pid == nil || pid == hit.pid, !described.isEmpty,
             let window = hit.role == "AXWindow" ? hit.ref : window(of: hit.ref)
         {
-            let nearby = controls(pid: hit.pid, around: p, within: 220, inWindow: window).filter { $0.pid == hit.pid && !$0.isSecure }
-            let hits = nearby.filter { exactLabel(described, $0.name) }
-            // No plain name: the only control that Holo's longer words can mean, unless the one under the point shares some of them.
-            let meant =
-                hits.isEmpty && (!hit.actionable || match(description: described, name: hit.name) == 0)
-                ? nearby.filter { [area = AXRead.rect(window) ?? .zero] in
-                    named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area)
-                } : hits
-            if meant.count == 1, let best = meant.first, best.enabled,
-                hypot(best.center.x - p.x, best.center.y - p.y) <= 220,
-                !hit.actionable || best.role == hit.role,
-                let owner = self.window(of: best.ref), CFEqual(owner, window),
-                !CFEqual(hit.ref, best.ref)
-            {
-                return Resolution(kind: .snapped, element: best, under: hit, ms: ms())
+            let area = AXRead.rect(window) ?? .zero
+            /// Those with the plain name. None: those that Holo's longer words can mean, unless the one under the point shares some of them.
+            func meant(_ found: [AXElement]) -> [AXElement] {
+                let own = found.filter { $0.pid == hit.pid && !$0.isSecure }
+                let hits = own.filter { exactLabel(described, $0.name) }
+                guard hits.isEmpty, !hit.actionable || match(description: described, name: hit.name) == 0 else { return hits }
+                return own.filter { named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area) }
             }
-            if !hits.isEmpty { return Resolution(kind: .ambiguous, element: hit, ms: ms()) }
+            func choose(_ found: [AXElement], all: Bool) -> AXElement? {
+                let harmless = !ActionGate.mayMatter(described) && !found.contains { ActionGate.mayMatter($0.name) }
+                guard let index = ControlChoice.pick(found.map(\.frame), at: p, harmless: harmless, all: all) else { return nil }
+                let best = found[index]
+                guard best.enabled, hypot(best.center.x - p.x, best.center.y - p.y) <= ControlChoice.reach, !hit.actionable || best.role == hit.role,
+                    let owner = self.window(of: best.ref), CFEqual(owner, window), !CFEqual(hit.ref, best.ref)
+                else { return nil }
+                return best
+            }
+            // Around the point first: a window can be too large to be searched as a whole.
+            let close =
+                ActionGate.mayMatter(described)
+                ? []
+                : meant(
+                    controls(
+                        pid: hit.pid, around: p, within: ControlChoice.reach, budget: 0.12,
+                        inWindow: surroundings(of: hit.ref, at: p, within: ControlChoice.reach, window: window), nearOnly: true))
+            if let best = choose(close, all: false) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
+            let everywhere = meant(controls(pid: hit.pid, around: p, within: ControlChoice.reach, inWindow: window))
+            if let best = choose(everywhere, all: true) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
+            let same = (everywhere.isEmpty ? close : everywhere).filter { exactLabel(described, $0.name) }
+            // Of a window too large to be searched, one control with that name is no reason to refuse.
+            if !everywhere.isEmpty && !same.isEmpty || same.count > 1 {
+                let frames = same.map(\.frame)
+                let others = ControlChoice.targets(frames).sorted { ControlChoice.distance(frames[$0], p) < ControlChoice.distance(frames[$1], p) }
+                return Resolution(kind: .ambiguous, element: hit, others: others.map { same[$0].center }, ms: ms())
+            }
         }
         if let best = numbered(near: hit, at: p, described: described) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
         return Resolution(kind: hit.actionable ? .mismatch : .unnamed, element: hit, ms: ms())

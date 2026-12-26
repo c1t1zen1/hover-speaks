@@ -655,7 +655,10 @@ public enum InkEvent: Sendable {
                 y: min(max(p.y + dy * scaleY, frame.bounds.minY), frame.bounds.maxY - 1))
             await input.move(to: target, speed: speed); return nil
         case .drag(let x1, let y1, let x2, let y2):
-            try await input.drag(from: frame.point(x1, y1), to: frame.point(x2, y2)); focus = (x2, y2); return nil
+            let from = frame.point(x1, y1), to = frame.point(x2, y2)
+            // Both ends before the button goes down: a drop there would land on something Holo never saw.
+            if let why = Self.dragRefusal(from: from, to: to, unseen: { self.unseen(at: $0) }) { throw InputError(why) }
+            try await input.drag(from: from, to: to); focus = (x2, y2); return nil
         case .scroll(let x, let y, let direction, let n):
             await input.scroll(at: frame.point(x, y), direction: direction, notches: n); focus = (x, y); return nil
         case .scrollBy(let dy, let dx):
@@ -770,6 +773,12 @@ public enum InkEvent: Sendable {
         case .arrow(let x1, let y1, let x2, let y2): return .arrow(frame.point(x1, y1), frame.point(x2, y2))
         case .label(let x, let y, let text): return .label(frame.point(x, y), text)
         }
+    }
+
+    /// Why a drag cannot be done: `unseen` says it of a point.
+    static func dragRefusal(from: CGPoint, to: CGPoint, unseen: (CGPoint) -> String?) -> String? {
+        if let why = unseen(from) { return "Not dragged, because of where it starts. " + why }
+        return unseen(to).map { "Not dragged, because of where it ends. " + $0 }
     }
 
     private func refuseOwnWindow(at p: CGPoint) throws {

@@ -3918,7 +3918,8 @@ import ImageIO
             if native.slow { log?.event("controlSlowToName", metrics: .init(step: step, ok: !native.blocked)) }
             if native.blocked {
                 log?.event("controlMismatch", metrics: .init(step: step))
-                turn.outputs.append(native.slow ? ControlSight.unchecked : "Target unavailable, ambiguous or changed. Inspect a fresh image.")
+                let others = ControlChoice.places(click.resolution?.others.compactMap(frame.grid) ?? [])
+                turn.outputs.append(native.slow ? ControlSight.unchecked : others ?? "Target unavailable, ambiguous or changed. Inspect a fresh image.")
                 turn.failed = true
                 turn.needsFreshFrame = true
                 return .next
