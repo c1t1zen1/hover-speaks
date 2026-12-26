@@ -162,8 +162,10 @@ import Foundation
     check(HoloTools.translate(name: "press_keys", args: ["keys": "down, right"]).lines == ["press down", "wait 50", "press right"], "press_keys as a string")
 
     // The tools outside HoloTools.schemas that look at the screenshot. A diagram's places are on its drawing.
-    var lists = [Watch.schema, Reflex.schema, Reflex.againSchema, Notebook.tool, RiskJudge.tool, OutcomeVerifier.tool, RequestReading.tool, Guesses.tool]
-    lists += MadeTool.schemas + Locate.tools + Locate.splitTool + WindowTask.tools + BackgroundRequest.tools + [PixelArt.tool, PixelArt.pickTool]
+    var lists: [[String: Any]] = [Watch.schema, Reflex.schema, Reflex.againSchema, Notebook.tool, RiskJudge.tool, OutcomeVerifier.tool]
+    lists += [RequestReading.tool, Guesses.tool, PixelArt.tool, PixelArt.pickTool]
+    let more: [[[String: Any]]] = [MadeTool.schemas, Locate.tools, Locate.splitTool, WindowTask.tools, BackgroundRequest.tools]
+    for tools in more { lists += tools }
     check(undecidedPoints(lists).isEmpty, "their points are listed in ClickScale.places: \(undecidedPoints(lists))")
     check(ClickScale.places["diagram"] == nil, "a diagram is placed on its own drawing")
 
