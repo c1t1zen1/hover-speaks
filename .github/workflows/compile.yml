@@ -1,0 +1,20 @@
+name: Compile
+# A quick answer for work branches: does it compile on a Mac, and do the self-tests pass? CI runs everything else.
+on:
+  push:
+    branches: ['hs/**']
+permissions:
+  contents: read
+concurrency:
+  group: compile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
+      - name: Self-tests
+        run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
