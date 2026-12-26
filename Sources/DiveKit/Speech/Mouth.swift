@@ -67,10 +67,14 @@ protocol SpeechOutput: AnyObject, Sendable {
         var due: TimeInterval = 0
     }
 
-    init(voices: Voices, loudspeaker: SpeechOutput, echo: EchoGuard, patience: TimeInterval = 4, coldPatience: TimeInterval = 20) {
+    /// `applePatience` nil: half as long again as `patience`.
+    init(
+        voices: Voices, loudspeaker: SpeechOutput, echo: EchoGuard, patience: TimeInterval = 4, coldPatience: TimeInterval = 20,
+        applePatience: TimeInterval? = nil
+    ) {
         (self.voices, self.loudspeaker, self.echo) = (voices, loudspeaker, echo)
         readiness = VoiceReadiness(chosen: voices.chosen())
-        (readiness.patience, readiness.coldPatience) = (patience, coldPatience)
+        (readiness.patience, readiness.coldPatience, readiness.applePatience) = (patience, coldPatience, applePatience ?? patience * 1.5)
     }
 
     /// Hover can be heard, or was a moment ago and goes on.

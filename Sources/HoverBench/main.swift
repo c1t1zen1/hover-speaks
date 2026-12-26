@@ -16,6 +16,8 @@ func option(_ name: String) -> String? {
     return args[i + 1]
 }
 
+// --voices ["TEXT"]: each of the two ways to an Apple voice, timed (Voices.swift). Nothing is played.
+if args.contains("--voices") { await runVoices(option: option); exit(0) }
 // --replay TASK: a step of a recorded task asked again, with the prompt it had and with this build's (Replay.swift).
 if let path = option("replay") { try await runReplay(path, option: option); exit(0) }
 // --install-voice: download the local voice model
