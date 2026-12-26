@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor final class SetupModel: ObservableObject {
     enum Page: Int, CaseIterable { case welcome, terms, permissions, vault, speech, ready }
     enum Mode { case onboarding, settings }
-    enum Tab: String, CaseIterable { case permissions = "Permissions", vault = "Vault", shortcuts = "Shortcuts", advanced = "Advanced" }
+    enum Tab: String, CaseIterable { case permissions = "Permissions", vault = "Vault", model = "Model", shortcuts = "Shortcuts", advanced = "Advanced" }
 
     @Published var mode: Mode = .onboarding
     @Published var page: Page = .welcome
@@ -44,6 +44,8 @@ import SwiftUI
     var onFinish: (() -> Void)?
     var onTermsAccepted: (() -> Void)?
     var onKeysChanged: (() -> Void)?
+    /// The Model page changed where the model is, or whether H may stand in.
+    var onModelChanged: (() -> Void)?
     var onSpeechChanged: (() -> Void)?
     /// The voice model is ready, or will not be: the download failed or was cancelled.
     var onVoiceSettled: (() -> Void)?
@@ -91,7 +93,7 @@ import SwiftUI
 
     func granted(_ kind: PermissionKind) -> Bool { states[kind] == .granted }
     /// The last page's button opens the microphone.
-    var startsTalking: Bool { page == .ready && granted(.microphone) && hasHoloKey && Ears.available && !voiceComing }
+    var startsTalking: Bool { page == .ready && granted(.microphone) && (hasHoloKey || HoloClient.isSelfHosted) && Ears.available && !voiceComing }
     /// Screen Recording counts once the user went to allow it: macOS applies it when Hover reopens.
     var permissionsReady: Bool { granted(.accessibility) && granted(.microphone) && (granted(.screen) || asked.contains(.screen)) }
 
@@ -396,7 +398,7 @@ import SwiftUI
     static var needsSetup: Bool {
         !Preferences.setupDone
             || !Terms.accepted
-            || Credentials.holoKey() == nil
+            || HoloClient.clientKey == nil
             || !AXIsProcessTrusted()
     }
 }

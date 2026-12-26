@@ -13,6 +13,8 @@ public enum Decide {
         /// P(yes), from the log-probabilities of the yes and no tokens (renormalised over the two).
         public var yes: Double
         public var ms: Int
+        /// False: the server gives no probabilities, and `yes` is 1 or 0 from the word it answered. Too little to approve an action on.
+        public var measured = true
     }
 
     public enum DecideError: Error { case noAnswer, http(Int) }
@@ -23,11 +25,19 @@ public enum Decide {
         timeout: TimeInterval = 2.0
     ) async throws -> Verdict {
         let t0 = ProcessInfo.processInfo.systemUptime
-        let data = try await firstToken(
+        let reply = try await firstToken(
             question + "\nAnswer with one word: Yes or No.", image: image, client: client,
             model: model, timeout: timeout)
-        guard let p = probability(fromResponse: data) else { throw DecideError.noAnswer }
-        return Verdict(yes: p, ms: Int((ProcessInfo.processInfo.systemUptime - t0) * 1000))
+        let p: Double, measured: Bool
+        switch reply {
+        case .probabilities(let data):
+            guard let found = probability(fromResponse: data) else { throw DecideError.noAnswer }
+            (p, measured) = (found, true)
+        case .word(let text):
+            guard let found = WordAnswer.yesNo(text) else { throw DecideError.noAnswer }
+            (p, measured) = (found ? 1 : 0, false)
+        }
+        return Verdict(yes: p, ms: Int((ProcessInfo.processInfo.systemUptime - t0) * 1000), measured: measured)
     }
 
     /// The same from the first model of the pool that answers.
@@ -55,6 +65,8 @@ public enum Decide {
     public struct Choice: Sendable {
         public var p: [String: Double]
         public var ms: Int
+        /// False: the server gives no probabilities, and the letter it answered has all of it.
+        public var measured = true
     }
 
     public static func choose(
@@ -62,18 +74,32 @@ public enum Decide {
         timeout: TimeInterval = 2.0
     ) async throws -> Choice {
         let t0 = ProcessInfo.processInfo.systemUptime
-        let data = try await firstToken(
+        let reply = try await firstToken(
             question + "\nAnswer with one letter: " + letters.joined(separator: ", ") + ".",
             image: nil, among: letters, client: client, model: model, timeout: timeout)
-        guard let p = distribution(fromResponse: data, letters: letters) else { throw DecideError.noAnswer }
-        return Choice(p: p, ms: Int((ProcessInfo.processInfo.systemUptime - t0) * 1000))
+        let p: [String: Double], measured: Bool
+        switch reply {
+        case .probabilities(let data):
+            guard let found = distribution(fromResponse: data, letters: letters) else { throw DecideError.noAnswer }
+            (p, measured) = (found, true)
+        case .word(let text):
+            guard let found = WordAnswer.letter(text, among: letters) else { throw DecideError.noAnswer }
+            (p, measured) = ([found: 1], false)
+        }
+        return Choice(p: p, ms: Int((ProcessInfo.processInfo.systemUptime - t0) * 1000), measured: measured)
     }
 
-    /// The completion of one token, with the log-probabilities of its top candidates.
+    private enum Reply {
+        case probabilities(Data)
+        case word(String)
+    }
+
+    /// The completion of one token, with the log-probabilities of its top candidates. A server of the user's own that gives
+    /// none is asked for the word instead; which of the two it takes is found out once and remembered.
     private static func firstToken(
         _ prompt: String, image: Data?, among choices: [String]? = nil, client: HoloClient, model: String,
         timeout: TimeInterval
-    ) async throws -> Data {
+    ) async throws -> Reply {
         var content: [[String: Any]] = []
         if let image { content.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + image.base64EncodedString()]]) }
         content.append(["type": "text", "text": prompt])
@@ -85,12 +111,43 @@ public enum Decide {
         ]
         // The server only lets the choices through: no probability is lost on the start of a sentence.
         if let choices { body["structured_outputs"] = ["choice": choices] }
-        guard !HoloClient.isSelfHosted else { throw DecideError.noAnswer }
-        let url = HoloClient.endpoint
-        var request = URLRequest(url: url)
+        guard let own = client.ownTarget(model) else {
+            var request = URLRequest(url: HoloClient.hEndpoint)
+            request.timeoutInterval = timeout
+            request.setValue("Bearer \(client.key)", forHTTPHeaderField: "Authorization")
+            return .probabilities(try await post(body, request, client))
+        }
+        guard ServerAddress.problem(own.url) == nil else { throw DecideError.noAnswer }
+        var request = URLRequest(url: own.url.appendingPathComponent("chat/completions"))
+        request.timeoutInterval = client.server.limit(timeout)
+        client.authorize(&request, own: own.url)
+        var facts = Preferences.facts(own.url, model: own.model)
+        body["model"] = own.model
+        body["structured_outputs"] = nil
+        facts.apply(to: &body)
+        if facts.logprobs != false {
+            do {
+                let data = try await post(body, request, client)
+                let has = topTokens(fromResponse: data)?.isEmpty == false
+                if facts.logprobs != has { facts.logprobs = has; Preferences.setFacts(facts, own.url, model: own.model) }
+                if has { return .probabilities(data) }
+            } catch DecideError.http(let status) where status == 400 || status == 422 {
+                // Perhaps it refuses `logprobs`: the word shows it, and only then is that remembered.
+            }
+        }
+        body["logprobs"] = nil
+        body["top_logprobs"] = nil
+        // Room for the empty reasoning block some models write first.
+        body[facts.maxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = 16
+        let data = try await post(body, request, client)
+        guard let text = WordAnswer.content(data) else { throw DecideError.noAnswer }
+        if facts.logprobs == nil { facts.logprobs = false; Preferences.setFacts(facts, own.url, model: own.model) }
+        return .word(text)
+    }
+
+    private static func post(_ body: [String: Any], _ request: URLRequest, _ client: HoloClient) async throws -> Data {
+        var request = request
         request.httpMethod = "POST"
-        request.timeoutInterval = timeout
-        request.setValue("Bearer \(client.key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await client.session.data(for: request)

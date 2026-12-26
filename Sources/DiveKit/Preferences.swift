@@ -10,9 +10,12 @@ public enum Preferences {
 
     /// Holo model
     public static var model: String? {
-        get { configuredModel(store.string(forKey: "model")) }
+        get { configuredModel(chosenModel) }
         set { store.set(newValue, forKey: "model") }
     }
+
+    /// The model as saved, whether or not it can be served.
+    static var chosenModel: String? { store.string(forKey: "model") }
 
     /// A saved choice counts only if it can be served: a Holo 4 model, or any name on the user's own server.
     /// Older installations may have saved a model that Hover no longer offers.
@@ -30,7 +33,36 @@ public enum Preferences {
 
     /// OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`); a self-hosted one gets one model, no
     /// per-minute limit, no race
-    public static var baseURL: String? { store.string(forKey: "baseURL") }
+    public static var baseURL: String? {
+        get { store.string(forKey: "baseURL") }
+        set { store.set(newValue, forKey: "baseURL") }
+    }
+
+    /// What was chosen on the Model page: `h`, `local` or `provider`. `h` sets `HOLO_BASE_URL` aside.
+    public static var modelSource: String? {
+        get { store.string(forKey: "modelSource") }
+        set { store.set(newValue, forKey: "modelSource") }
+    }
+
+    /// Use H when the user's own server does not answer. Off unless the user says so: it sends the screen to H.
+    public static var fallbackToH: Bool {
+        get { store.bool(forKey: "fallbackToH") }
+        set { store.set(newValue, forKey: "fallbackToH") }
+    }
+
+    /// Seconds the user's own server may take before its first words.
+    public static var ownServerTimeout: Double { min(3600, max(5, store.object(forKey: "ownServerTimeout") as? Double ?? 120)) }
+
+    /// What Hover learned about each of the user's servers (`ServerFacts`).
+    static var serverFacts: [String: [String: Bool]] {
+        get { store.dictionary(forKey: "serverFacts") as? [String: [String: Bool]] ?? [:] }
+        set { store.set(newValue, forKey: "serverFacts") }
+    }
+
+    public static func facts(_ url: URL, model: String) -> ServerFacts { ServerFacts(serverFacts[ServerAddress.origin(url) + " " + model] ?? [:]) }
+    public static func setFacts(_ facts: ServerFacts, _ url: URL, model: String) {
+        serverFacts[ServerAddress.origin(url) + " " + model] = facts.stored
+    }
 
     /// H's server that took the key (`HServer`)
     static var server: String? {

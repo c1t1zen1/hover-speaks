@@ -242,7 +242,12 @@ import ImageIO
     /// Hover is in use (a cold connection cost 0.7 to 2 s on the first request).
     public func prepare() {
         ClickGuard.warmUp()  // the text recogniser takes seconds to load the first time
-        guard let key = Credentials.holoKey() ?? (profile.selfHosted ? "self-hosted" : nil) else {
+        // A task under way finishes on the server it began with: the new one is taken up once it ends.
+        if busy, let client, client.server != ModelServer.current {
+            modelPending = true
+            return
+        }
+        guard let key = HoloClient.clientKey ?? (profile.selfHosted ? HoloClient.noHKey : nil) else {
             client = nil  // removed from the Vault: a voice session still open must not go on with it
             return
         }
@@ -271,12 +276,28 @@ import ImageIO
         }
     }
     private var keepAlive: Task<Void, Never>?
+
+    /// The model settings changed: they apply now, or once the task under way has ended.
+    public func modelChanged() {
+        modelPending = true
+        if !busy { takeUpModel() }
+    }
+    private var modelPending = false
+
+    private func takeUpModel() {
+        modelPending = false
+        settings.model = Preferences.model ?? HoloModels.main
+        settings.fallbackModel = Preferences.fallbackModel
+        poolStore = nil
+        client = nil
+        prepare()
+    }
     private var lastActivity: TimeInterval = 0
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
     func connect(_ key: String) -> HoloClient {
-        if let client, client.key == key { return client }
+        if let client, client.key == key, client.server == ModelServer.current { return client }
         let fresh = HoloClient(apiKey: key)
         client = fresh
         return fresh
@@ -372,8 +393,8 @@ import ImageIO
     public func runInWindow(_ window: BackgroundWindow, request: String, autoToggle: Bool = false) {
         let words = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !running else { return }
-        guard AXIsProcessTrusted(), let key = Credentials.holoKey() else {
-            onPhase?(.failed("Background tasks need Accessibility and the Holo API key."))
+        guard AXIsProcessTrusted(), let key = HoloClient.clientKey else {
+            onPhase?(.failed("Background tasks need Accessibility, and an H account or your own model server."))
             return
         }
         stop(nil)
@@ -622,7 +643,7 @@ import ImageIO
     /// What words that arrive during a task are, judged by Holo. nil: no judge here (a self-hosted model, `asides`
     /// off), the word rules decide.
     private func interjection(_ text: String, handsFree: Bool) -> Task<Interjection.Kind, Never>? {
-        guard settings.asides, !HoloClient.isSelfHosted, let client, let task = currentRequest else { return nil }
+        guard settings.asides, let client, let task = currentRequest else { return nil }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
         let prompt = Interjection.prompt(text, task: task, app: executor.background?.name ?? front?.localizedName, handsFree: handsFree)
         let aside = settings.asideThreshold
@@ -755,6 +776,8 @@ import ImageIO
                     break
                 } catch HoloClient.HoloError.http(let code, _) where only != nil && (400..<500).contains(code) {
                     self.log?.event("asideUnforced", ["code": code])
+                } catch HoloClient.HoloError.ownServer(let code?, _) where only != nil && (400..<500).contains(code) {
+                    self.log?.event("asideUnforced", ["code": code])
                 } catch {
                     self.log?.event("asideError", ["error": "\(error)"])
                     break
@@ -873,7 +896,7 @@ import ImageIO
             fail(gen, ScreenError.permission.localizedDescription)
             return false
         }
-        guard let key = Credentials.holoKey() ?? (profile.selfHosted ? "self-hosted" : nil) else {
+        guard let key = HoloClient.clientKey ?? (profile.selfHosted ? HoloClient.noHKey : nil) else {
             fail(gen, HoloClient.HoloError.noKey.localizedDescription)
             return false
         }
@@ -933,7 +956,9 @@ import ImageIO
     private var ears: Ears?
     private var voice: VoiceIO?
     private let mouth = Mouth()
-    public internal(set) var busy = false
+    public internal(set) var busy = false {
+        didSet { if !busy, modelPending { takeUpModel() } }
+    }
     private var current: Task<Void, Never>?
     private var gate: Gate?
     // Invalidate an asynchronous hands-free verdict as soon as the user takes another turn.
@@ -1280,7 +1305,7 @@ import ImageIO
             followUp.took(sure: sure)
             return nil
         }
-        guard settings.addressedCheck, !pushToTalk, !settings.wakeWord, !HoloClient.isSelfHosted, let client else { return nil }
+        guard settings.addressedCheck, !pushToTalk, !settings.wakeWord, let client else { return nil }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
         if !busy || gate != nil, let order = wait.order(at: saidAt), OrderGate.approves(text), OrderGate.sameLanguage(text, as: order) {
             return Task { @MainActor [weak self] in
@@ -1904,7 +1929,7 @@ import ImageIO
             var turn = StepTurn()
             restartable = true; restartRequested = false
             // A speculative call stays silent until the user has finished.
-            let slow = run.gate == nil ? tellIfSlow(gen, step: run.step) : nil
+            let slow = run.gate == nil ? tellIfSlow(gen, step: run.step, own: client.server.isOwn) : nil
             defer { slow?.cancel() }
             do {
                 let events: AsyncThrowingStream<HoloClient.Event, Error>
@@ -1923,6 +1948,7 @@ import ImageIO
                         log?.event("firstByte", metrics: .init(step: run.step, ms: ms(since: t0)))
                     case .fellBack:
                         log?.event("fellBack", metrics: .init(step: run.step), debug: ["to": HoloClient.hFallbackModel])
+                        emit(gen, .delayed(Self.usingH))
                     case .reasoning(let t):
                         turn.reasoning += t
                     case .content(let t):
@@ -2375,7 +2401,7 @@ import ImageIO
             asks.answer(yes)
             return true
         }
-        guard !HoloClient.isSelfHosted, let client else {
+        guard let client else {
             if !busy { asks.overtaken() }  // the question of an instant command: these words are a request of their own
             return false
         }
@@ -4674,17 +4700,19 @@ import ImageIO
 
     nonisolated static let slowModel = "H’s server is slow to answer…"
     nonisolated static let busyModel = "Holo is busy, trying again…"
+    nonisolated static let ownSlowModel = "Waiting for your model server…"
+    nonisolated static let usingH = "Your server did not answer. Using H…"
     /// Seconds without an action or an answer before the user is told that the server is slow (of 830 steps measured
     /// 22-23 Dec, half took under 1 s and 3 took over 10 s).
     nonisolated static let slowAfter = 10.0
 
     /// Tells the user that the server is slow, unless the step gets an action or an answer first (it then cancels this).
-    private func tellIfSlow(_ gen: Int, step: Int) -> Task<Void, Never> {
+    private func tellIfSlow(_ gen: Int, step: Int, own: Bool) -> Task<Void, Never> {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
-            emit(gen, .delayed(Self.slowModel))
+            emit(gen, .delayed(own ? Self.ownSlowModel : Self.slowModel))
         }
     }
 
