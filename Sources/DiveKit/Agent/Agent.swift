@@ -303,7 +303,10 @@ import ImageIO
     public var onSecretPaste: ((String) async -> Bool)? {
         get { executor.onSecretPaste }
         set {
-            guard let ask = newValue else { return executor.onSecretPaste = nil }
+            guard let ask = newValue else {
+                executor.onSecretPaste = nil
+                return
+            }
             executor.onSecretPaste = { [weak self] question in
                 self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question, french: Phrases.french)
                 defer { self?.aloud.answered() }
@@ -1111,9 +1114,9 @@ import ImageIO
                 self.speechFrom = nil
             }
             let said = self.mouth.said
-            // Words on something else do not keep an old question open.
+            // "Talking to me?" or a word on a step keeps no old question open, and is no exchange that the next words go on with.
             if said.contains(.answer) { self.wait.readAloud(at: now) }
-            if said != [.step] { self.followUp.ended(at: now) }
+            if !said.isDisjoint(with: [.answer, .aside]) { self.followUp.ended(at: now) }
         }
         await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
         guard isCurrent(gen), !Task.isCancelled else { return }
@@ -2500,7 +2503,7 @@ import ImageIO
             action = await reads(call.name, click.lines, args: call.args, witness: click.witness, frame: frame)
         }
         let outcome = await guardrail.weigh(action, scene(run.request, frame: frame, gen: run.gen, client: c.client, step: run.step))
-        aloud.answered()
+        if outcome != .go { aloud.answered() }
         guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
         switch outcome {
         case .go: return nil
@@ -2530,7 +2533,7 @@ import ImageIO
         let seen = frame.jpeg.isEmpty ? await capture(gen) ?? frame : frame
         let action = await reads("script", lines, args: [:], witness: nil, frame: seen)
         let outcome = await guardrail.weigh(action, scene(request, frame: seen, gen: gen, client: client, step: 0))
-        aloud.answered()
+        if outcome != .go { aloud.answered() }
         guard !Task.isCancelled, isCurrent(gen) else { return ActionGate.declined }
         switch outcome {
         case .go: return nil
