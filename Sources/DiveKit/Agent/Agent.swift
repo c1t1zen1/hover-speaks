@@ -1367,12 +1367,20 @@ import ImageIO
             self.recordLatency(from: start)
             self.takenWords = nil
             if command.undoes, self.isCurrent(gen) {
-                let told = command.told(batch)
-                self.emit(gen, .finished(told))
+                let told = self.undone(command, batch, text)
+                self.emit(gen, .said(told))
                 self.speak((told, command.french))
+                self.emit(gen, .finished(told))
             }
             if self.voiceActive, !self.busy { self.emit(gen, .listening) }
         }
+    }
+    /// What "undo that" did, for the user. Holo's next step must know it too.
+    private func undone(_ command: InstantCommand.Match, _ batch: BatchResult, _ request: String) -> String {
+        let told = batch.finished ?? UndoRule.failed(french: command.french)
+        messages.append(.user("The user says: \(request)"))
+        messages.append(.assistant(told))
+        return told
     }
     private var speculations = 0
 
@@ -1775,7 +1783,7 @@ import ImageIO
             let batch = await executor.run(command.lines, on: frame, step: 0)
             noteFinal(batch)
             recordLatency(from: start)
-            if command.undoes { return .answered(command.told(batch)) }
+            if command.undoes { replyPolicy.showAnswer(); return .answered(undone(command, batch, request)) }
             return batch.failed ? .failed(batch.report) : .answered(command.caption)
         }
         // Local intent: no model call.

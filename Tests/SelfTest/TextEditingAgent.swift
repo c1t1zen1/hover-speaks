@@ -124,7 +124,14 @@ func controlAnswerChecks() {
     InputDriver.reached = nil
     // Sent: no key is pressed, so none reaches the Mac.
     let sent = await agent.executor.run(["undo", "undo fr"], on: screen, step: 0)
+    let typed = await agent.workLoop("undo that", gen: 0, start: 0, gate: nil)
     InputDriver.reached = reached
+    if case .answered(let told) = typed {
+        check(told == UndoRule.told(.final(.send), app: agent.executor.undo.last?.app, french: false), "a typed one too: \(told)")
+    } else {
+        check(false, "a typed one is answered: \(typed)")
+    }
+    check(agent.replyPolicy.showsReply, "and the answer is shown, not “Done”")
     check(sent.finished == UndoRule.told(.final(.send), app: agent.executor.undo.last?.app, french: false) && !sent.failed, "the user is told: \(sent.report)")
 }
 
