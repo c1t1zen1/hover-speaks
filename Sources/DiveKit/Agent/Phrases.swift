@@ -117,6 +117,9 @@ import Foundation
             "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans le Vault.",
         "Holo is busy (requests-per-minute limit). Try again in a moment.": "Holo est occupé (limite de requêtes par minute). Réessayez dans un instant.",
         "Holo is busy (rate limit). Try again in a moment.": "Holo est occupé (limite de requêtes). Réessayez dans un instant.",
+        Agent.ownSlowModel: "En attente de votre serveur de modèle…", Agent.usingH: "Votre serveur ne répond pas. J’utilise H…",
+        "Your model server’s address is not valid. Check it in Settings, Model.":
+            "L’adresse de votre serveur de modèle n’est pas valide. Vérifiez-la dans Réglages, Model.",
         "The H API key was refused.": "La clé d’API de H a été refusée.",
         "This H account doesn’t have access to H Models.": "Ce compte H n’a pas accès à H Models.",
         "H’s server is unavailable right now. Try again in a moment.": "Le serveur de H n’est pas disponible. Réessayez dans un instant.",
@@ -158,6 +161,19 @@ import Foundation
         ),
         (#"((?:I couldn't confirm|I'm not sure)[\s\S]+?) I think this is the result: ([\s\S]+)"#, "$1 Je pense que le résultat est : $2"),
         (#"The background task in (.+) failed: ([\s\S]+)"#, "La tâche en arrière-plan dans $1 a échoué : $2"),
+        (#"Your model server at (\S+) did not answer\."#, "Votre serveur de modèle à $1 n’a pas répondu."),
+        (#"Your model server at (\S+) did not answer within (\d+) seconds\."#, "Votre serveur de modèle à $1 n’a pas répondu en $2 secondes."),
+        (#"Your model server at (\S+) refused the key\."#, "Votre serveur de modèle à $1 a refusé la clé."),
+        (
+            #"Your model server at (\S+) does not have this model or address \(404\)\."#,
+            "Votre serveur de modèle à $1 n’a pas ce modèle ou cette adresse (404)."
+        ),
+        (#"Your model server at (\S+) had an error \((\d+)\)\."#, "Votre serveur de modèle à $1 a eu une erreur ($2)."),
+        (#"Your model server at (\S+) refused the request \((\d+)\): ([\s\S]*)"#, "Votre serveur de modèle à $1 a refusé la demande ($2) : $3"),
+        (
+            #"Your model server at (\S+) uses http\. Hover only does that on this Mac or your network: use https\."#,
+            "Votre serveur de modèle à $1 utilise http. Hover ne le fait que sur ce Mac ou votre réseau : utilisez https."
+        ),
         (#"(.+) is open\."#, "$1 est ouvert."),
     ]
 }

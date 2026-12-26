@@ -239,7 +239,7 @@ enum OutcomeVerifier {
                     return .unavailable
                 }
                 group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+                    try await Task.sleep(nanoseconds: UInt64(client.server.limit(timeout) * 1e9))
                     return .unavailable
                 }
                 defer { group.cancelAll() }

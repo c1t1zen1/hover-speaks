@@ -121,8 +121,10 @@ import Foundation
             + "\nA: yes, do exactly that."
             + "\nB: no, do not do it."
             + "\nC: anything else: a change (“yes, but to Paul”), a condition, a question, a doubt, another request, or words that do not answer."
-        guard let p = try? await Decide.choose(prompt, among: ["A", "B", "C"], client: client, pool: pool).p else { return nil }
-        if p["A", default: 0] >= 0.9 { return true }
+        guard let choice = try? await Decide.choose(prompt, among: ["A", "B", "C"], client: client, pool: pool) else { return nil }
+        let p = choice.p
+        // A bare letter cannot show how sure the model is: it can hold an action back, never let one go.
+        if p["A", default: 0] >= 0.9 { return choice.measured ? true : nil }
         return p["B", default: 0] >= 0.5 ? false : nil
     }
 
@@ -133,7 +135,7 @@ import Foundation
     ) async -> (yes: Bool, verdict: Decide.Verdict?) {
         if names(words) { return (true, nil) }
         let verdict = try? await Decide.yes(heard(words, question: question, app: app), client: client, pool: pool)
-        return (verdict.map { $0.yes >= max(0.5, threshold) } ?? false, verdict)
+        return (verdict.map { $0.measured && $0.yes >= max(0.5, threshold) } ?? false, verdict)
     }
 
     /// Hands-free, the microphone hears the whole room: whether this yes is the answer to that question.

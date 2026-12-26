@@ -107,10 +107,10 @@ import DiveKit
         }
         // While the H key is missing, the orb opens on nothing and a click on it opens the Vault. The list it opens holds the
         // question too: the bubble can go.
-        orb.isReady = { Credentials.holoKey() != nil }
+        orb.isReady = { HoloClient.clientKey != nil }
         orb.onOrbClick = { [weak self] in
             if let self, self.question { self.question = false; self.answerBubble.dismiss(); self.settle() }
-            guard Credentials.holoKey() == nil else { return false }
+            guard HoloClient.clientKey == nil else { return false }
             SetupWindowController.shared.showSettings(tab: .vault)
             return true
         }
@@ -162,7 +162,7 @@ import DiveKit
         // While a task runs, typing steers it instead of starting over.
         orb.onSubmit = { [weak self] text in
             guard let self, self.termsAccepted() else { return }
-            if Credentials.holoKey() == nil {
+            if HoloClient.clientKey == nil {
                 SetupWindowController.shared.showSettings(tab: .vault)
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
@@ -181,6 +181,10 @@ import DiveKit
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onModelChanged = { [weak self] in
+            self?.agent.modelChanged()
+            self?.chooseServer()
+        }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
         }
@@ -212,7 +216,7 @@ import DiveKit
             setup.showSettings(tab: .permissions)
         }
         // The widget says what is missing until it is set.
-        if Credentials.holoKey() == nil {
+        if HoloClient.clientKey == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
         }
         NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
@@ -823,7 +827,9 @@ import DiveKit
 
     /// Asks again at each launch which of H's servers takes the key: the access of an account can change.
     private func chooseServer() {
-        guard Terms.accepted, let key = Credentials.holoKey() else { return }
+        // With a server of the user's own and no leave to use H, H is not asked anything.
+        let server = ModelServer.current
+        guard Terms.accepted, !server.isOwn || server.fallbackToH, let key = Credentials.holoKey() else { return }
         Task { if await HServer.choose(key: key) { prepare() } }
     }
 

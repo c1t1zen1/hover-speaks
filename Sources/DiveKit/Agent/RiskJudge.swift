@@ -111,8 +111,9 @@ public enum RiskJudge {
     /// Asks the judge. Throws when there is no usable verdict within `timeout` seconds.
     public static func judge(
         client: HoloClient, model: String, request: String, action: String,
-        crop: Data, timeout: TimeInterval = 2.5
+        crop: Data, timeout: TimeInterval? = nil
     ) async throws -> Verdict {
+        let timeout = timeout ?? client.server.limit(2.5)
         var options = HoloClient.Options()
         options.model = model
         options.thinking = false

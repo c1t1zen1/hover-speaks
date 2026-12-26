@@ -89,7 +89,7 @@ struct SetupRoot: View {
                 Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                     .disabled(!model.permissionsReady)
             case .vault:
-                if model.hasHoloKey {
+                if model.hasHoloKey || HoloClient.isSelfHosted {
                     Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                 } else if !model.signingIn {
                     Button("Later") { model.next() }.buttonStyle(LinkButton())
@@ -395,6 +395,7 @@ struct VaultPage: View {
     let compact: Bool
     @Environment(\.palette) private var p
     @State private var advanced = false
+    @State private var ownServer = false
 
     var body: some View {
         VStack(spacing: compact ? 12 : 20) {
@@ -442,6 +443,12 @@ struct VaultPage: View {
                     loginActions
                     loginDetail.multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
+            }
+            if !compact {
+                Button("Use your own model server") { ownServer = true }.buttonStyle(LinkButton())
+                    .sheet(isPresented: $ownServer) {
+                        Themed { ModelPage(model: model, close: { ownServer = false }) }.frame(width: 560, height: 460)
+                    }
             }
             if compact {
                 LocalVoiceCard(model: model)
