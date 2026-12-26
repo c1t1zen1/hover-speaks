@@ -13,6 +13,9 @@ public enum InstantCommand {
         public let caption: String
         /// "Undo that": what Hover changed last, not the keys ⌘Z.
         var undoes: Bool { lines.contains { $0.hasPrefix("undo") } }
+        var french: Bool { lines.contains("undo fr") }
+        /// What "undo that" took back, or why it did not.
+        func told(_ batch: BatchResult) -> String { batch.finished ?? UndoRule.failed(french: french) }
     }
 
     private static let keys: [(words: [String], line: String, glyph: String)] = [

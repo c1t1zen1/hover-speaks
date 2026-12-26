@@ -260,7 +260,7 @@ public enum AXTarget {
     // MARK: the click
 
     public struct Resolution: Sendable {
-        public enum Kind: String, Sendable { case confirmed, snapped, ambiguous, mismatch, unnamed, none, slow }
+        public enum Kind: String, Sendable { case confirmed, named, snapped, ambiguous, mismatch, unnamed, none, slow }
         public var kind: Kind
         /// The control that takes the click (the one at the point, or the one snapped to).
         public var element: AXElement?
@@ -282,6 +282,8 @@ public enum AXTarget {
         }
         if hit.actionable {
             if exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
+            // Called so in more words: no other control is looked for.
+            if named(described, hit.name, there: true) { return Resolution(kind: .named, element: hit, ms: ms()) }
             // A control without a name (an icon button): Holo aimed at it, pixels decide.
             if hit.name.isEmpty { return Resolution(kind: .unnamed, element: hit, ms: ms()) }
         }
@@ -290,10 +292,15 @@ public enum AXTarget {
         if !hit.isSecure, pid == nil || pid == hit.pid, !described.isEmpty,
             let window = hit.role == "AXWindow" ? hit.ref : window(of: hit.ref)
         {
-            let hits = controls(pid: hit.pid, around: p, within: 220, inWindow: window).filter {
-                $0.pid == hit.pid && !$0.isSecure && exactLabel(described, $0.name)
-            }
-            if hits.count == 1, let best = hits.first, best.enabled,
+            let nearby = controls(pid: hit.pid, around: p, within: 220, inWindow: window).filter { $0.pid == hit.pid && !$0.isSecure }
+            let hits = nearby.filter { exactLabel(described, $0.name) }
+            // No plain name: the only control that Holo's longer words can mean, unless the one under the point shares some of them.
+            let meant =
+                hits.isEmpty && (!hit.actionable || match(description: described, name: hit.name) == 0)
+                ? nearby.filter { [area = AXRead.rect(window) ?? .zero] in
+                    named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area)
+                } : hits
+            if meant.count == 1, let best = meant.first, best.enabled,
                 hypot(best.center.x - p.x, best.center.y - p.y) <= 220,
                 !hit.actionable || best.role == hit.role,
                 let owner = self.window(of: best.ref), CFEqual(owner, window),
@@ -370,6 +377,12 @@ public enum AXTarget {
         guard !said.isEmpty else { return 0 }
         let named = Set(words(name))
         return Double(said.filter { named.contains($0) }.count) / Double(said.count)
+    }
+
+    /// The same control in the words of a person (ControlName). What may have an effect is known by its plain name alone.
+    static func named(_ description: String, _ name: String, there: Bool) -> Bool {
+        exactLabel(description, name)
+            || !ActionGate.mayMatter(name) && !ActionGate.mayMatter(description) && ControlName.fits(description, name, there: there)
     }
 
     static func exactLabel(_ description: String, _ name: String) -> Bool {

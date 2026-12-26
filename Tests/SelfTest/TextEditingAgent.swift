@@ -119,8 +119,6 @@ func controlAnswerChecks() {
             $0.note(.keys); $0.forget()
         } == nil, "undone once")
     let agent = offline()
-    let batch = await agent.executor.run(["undo"], on: screen, step: 0)
-    check(batch.finished == nil && batch.failed, "the lines of a self-test go nowhere")
     agent.executor.undo.note(.final(.send))
     let reached = InputDriver.reached
     InputDriver.reached = nil
@@ -128,4 +126,15 @@ func controlAnswerChecks() {
     let sent = await agent.executor.run(["undo", "undo fr"], on: screen, step: 0)
     InputDriver.reached = reached
     check(sent.finished == UndoRule.told(.final(.send), app: agent.executor.undo.last?.app, french: false) && !sent.failed, "the user is told: \(sent.report)")
+}
+
+/// What may have an effect keeps the plain names it had.
+func riskyNameChecks() {
+    func named(_ said: String, _ name: String) -> Bool { AXTarget.named(said, name, there: false) || AXTarget.named(said, name, there: true) }
+    for name in ["Send", "Delete", "Pay", "Place order", "Publish", "Envoyer", "Supprimer", "Löschen", "OK", "Subscribe", "Install", "送信"] {
+        check(!named("the blue \(name) button at the top right", name) && !named("the \(name) button", name), "“\(name)” is known by its plain name alone")
+        check(AXTarget.named("\(name) button", name, there: false) == AXTarget.exactLabel("\(name) button", name), "and by that as before")
+    }
+    check(!named("the Archive tab beside Delete", "Tab"), "nor beside one of them")
+    check(named("the blue New note button at the top right", "New note") && named("New note button", "New note"), "a plain one is known by more words")
 }

@@ -100,6 +100,9 @@ struct UndoRule: Equatable, Sendable {
         }
     }
 
+    /// The user or a slow app got in the way.
+    static func failed(french: Bool) -> String { french ? "Je n’ai pas pu annuler. Essayez ⌘Z." : "I couldn’t undo that. Try ⌘Z." }
+
     static func pressed(app: String?, french: Bool) -> String {
         let place = app.map { french ? " dans \($0)" : " in \($0)" } ?? ""
         return french

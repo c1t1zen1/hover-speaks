@@ -1366,9 +1366,10 @@ import ImageIO
             self.executor.mayPaste = false
             self.recordLatency(from: start)
             self.takenWords = nil
-            if command.undoes, self.isCurrent(gen), let told = batch.finished ?? batch.results.last?.note {
+            if command.undoes, self.isCurrent(gen) {
+                let told = command.told(batch)
                 self.emit(gen, .finished(told))
-                self.speak((told, command.lines == ["undo fr"]))
+                self.speak((told, command.french))
             }
             if self.voiceActive, !self.busy { self.emit(gen, .listening) }
         }
@@ -1774,7 +1775,8 @@ import ImageIO
             let batch = await executor.run(command.lines, on: frame, step: 0)
             noteFinal(batch)
             recordLatency(from: start)
-            return batch.failed ? .failed(batch.report) : .answered(batch.finished ?? command.caption)
+            if command.undoes { return .answered(command.told(batch)) }
+            return batch.failed ? .failed(batch.report) : .answered(command.caption)
         }
         // Local intent: no model call.
         if executor.background == nil, gate == nil, let intent = LocalIntent.match(request) {
@@ -4156,7 +4158,7 @@ import ImageIO
         if !batch.failed, let r = click.resolution, let el = r.element {
             if r.kind == .snapped {
                 report += "\nYour point was on \(r.under?.description ?? "something else"); Hover clicked \(el), the control you named."
-            } else if (r.kind == .confirmed || r.kind == .mismatch), executor.background == nil {
+            } else if [.confirmed, .named, .mismatch].contains(r.kind), executor.background == nil {
                 report += "\nclicked \(el)"
             }
         }

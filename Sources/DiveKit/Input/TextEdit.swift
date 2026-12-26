@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The part is found in the field's own text, never on the picture, and only one place may fit: with two, nothing changes and Holo is
 /// told what is around each. Everything here is counted in UTF-16 units, as Accessibility does.
-struct TextEdit: Codable, Equatable, Sendable {
+public struct TextEdit: Codable, Equatable, Sendable {
     enum Part: String, CaseIterable, Codable, Sendable {
         case selection
         case lastWord = "last_word"

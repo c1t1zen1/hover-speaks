@@ -295,3 +295,37 @@ func undoRuleChecks() {
     check(KeySelection(NSRange(location: 250, length: 4), in: far, from: nil) == nil, "too far for keys")
     check(KeySelection(NSRange(location: 900, length: 4), in: far, from: nil) == nil, "outside the text")
 }
+
+// MARK: the name of a control in Holo's words
+
+func controlNameChecks() {
+    func moves(_ said: String, _ name: String) -> Bool { ControlName.fits(said, name, there: false) }
+    for (said, name) in [
+        ("the blue Compose button at the top right", "Compose"), ("Compose", "Compose"), ("compose button", "COMPOSE"), ("Réglages", "Reglages"),
+        ("the Settings… link", "Settings"), ("“New Note” icon in the toolbar", "New note"), ("Don't Allow button", "Don’t Allow"),
+        ("Sign in button", "Sign in"), ("Continue with Google button", "Continue with Google"), ("the small round Mute icon, bottom left corner", "Mute"),
+        ("le bouton bleu Réessayer en bas à droite", "Réessayer"), ("Main menu button", "Main menu"), ("Search field at the top of the page", "Search"),
+        ("Menu", "Menu"),
+    ] { check(moves(said, name), "“\(said)” is “\(name)”") }
+    // The names around it, a part of it, one of several: the click stays where Holo aimed.
+    for (said, name) in [
+        ("Save Draft button", "Save"), ("Save button", "Save Draft"), ("Next chapter", "Previous chapter"), ("Delete all", "Delete"),
+        ("The ⋯ button next to Message", "Message"), ("icon in the Settings window", "Settings"), ("the second Reply button", "Reply"),
+        ("Reply button in Karim's email", "Reply"), ("the button on the left", "Left"), ("the blue Compose button", "Blue"), ("menu button", "Menu"),
+        ("blue button", "Button"), ("Play button, not Pause", "Play"), ("Close the tab", "Tab"), ("x button", "x"), ("", "Compose"), ("Compose", ""),
+        ("Chapter Next", "Next Chapter"), ("Notes from today", "Notes"), ("Turn on notifications", "Notifications"), ("Unmute button", "Mute"),
+    ] { check(!moves(said, name), "“\(said)” is not “\(name)”") }
+    check(ControlName.fits("Reply button in Karim's email", "Reply", there: true), "under Holo's own point, the place needs no proof")
+    check(
+        !ControlName.fits("Save Draft button", "Save", there: true) && !ControlName.fits("The button next to Message", "Message", there: true)
+            && !ControlName.fits("the second Reply button", "Reply", there: true), "another name is another control there too")
+
+    let window = CGRect(x: 100, y: 100, width: 1000, height: 800)
+    let corner = CGRect(x: 1050, y: 110, width: 40, height: 20)
+    check(!ControlName.misplaced("Compose button at the top right", corner, in: window), "at its place")
+    check(
+        ControlName.misplaced("Compose button at the bottom", corner, in: window) && ControlName.misplaced("the Compose icon on the left", corner, in: window),
+        "at the other end")
+    check(!ControlName.misplaced("at the top of the dialog", CGRect(x: 500, y: 480, width: 40, height: 20), in: window), "the top of something else")
+    check(!ControlName.misplaced("top", corner, in: .zero), "a window that is not known")
+}

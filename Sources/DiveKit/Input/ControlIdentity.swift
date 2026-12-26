@@ -276,7 +276,7 @@ struct NativeClick: Sendable {
                 return Self(resolution: result, witness: nil, correction: grid, blocked: false)
             }
             guard CFEqual(bound.ref, element.ref), bound.identity.pid == element.pid, !bound.identity.secure,
-                bound.identity.enabled, byNumber || AXTarget.exactLabel(label, bound.identity.label)
+                bound.identity.enabled, byNumber || AXTarget.named(label, bound.identity.label, there: false)
             else { return rejected }
             return Self(resolution: result, witness: bound, correction: grid, blocked: false)
         }

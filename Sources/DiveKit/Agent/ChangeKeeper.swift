@@ -27,12 +27,13 @@ import ApplicationServices
     func note(_ change: UndoRule.Change, words: (edit: TextEdit.Change, field: AXUIElement)? = nil, background: BackgroundTarget? = nil) {
         // A click or a saved file after the edit is a step of the same request.
         if change == .other, let last, last.request == request, last.change != .nothing { return }
+        let undoable = change == .text || change == .keys
         let app = background.flatMap { NSRunningApplication(processIdentifier: $0.pid) } ?? NSWorkspace.shared.frontmostApplication
         last = Record(
             change: change, pid: app?.processIdentifier, app: background?.name ?? app?.localizedName, bundleID: app?.bundleIdentifier,
-            window: app.flatMap { Self.window(of: $0.processIdentifier) }, words: words, request: request)
+            window: undoable ? app.flatMap { Self.window(of: $0.processIdentifier) } : nil, words: words, request: request)
         typedSince = false
-        watch(change == .text || change == .keys)
+        watch(undoable)
     }
 
     func forget() {
