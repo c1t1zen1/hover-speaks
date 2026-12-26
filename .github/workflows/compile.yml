@@ -1,5 +1,6 @@
 name: Compile
 # A quick answer for work branches: does it compile on a Mac, and do the self-tests pass? CI runs everything else.
+# Three kinds of runner, because those with Apple silicon can take half an hour to start: the first to answer is enough.
 on:
   push:
     branches: ['hs/**']
@@ -10,14 +11,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile:
-    runs-on: macos-26
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Compile
+      - name: Newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -1); sudo xcode-select -s "$X"
+          swift --version; xcrun --show-sdk-version
+      - name: Compile for Apple silicon
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
       - name: Self-tests
-        run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
-      - name: Text edits in real apps
-        if: (success() || failure()) && github.ref_name == 'hs/text'
-        run: Tests/Editing/run.sh
+        run: |
+          # Hover is built for Apple silicon only. On an Intel runner, the tests are compiled for Intel.
+          if [ "$(uname -m)" = x86_64 ]; then sed -i '' 's/arm64-apple-macos/x86_64-apple-macos/' scripts/compile.sh scripts/test.sh; rm -rf .build; fi
+          HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
