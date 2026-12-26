@@ -3,13 +3,13 @@
   "image": "wiki-dell.png",
   "task": "Clique sur l'onglet Modifier",
   "box": [
-   604.3,
+   570.0,
    120.0,
-   655.8,
+   596.0,
    149.7
   ],
   "size": [
-   99,
+   50,
    32
   ]
  },
@@ -101,28 +101,28 @@
   "image": "wiki-dell.png",
   "task": "Dans Apparence, choisis le thème Sombre",
   "box": [
-   780.2,
+   767.7,
    492.0,
    880.2,
-   512.4
+   516.0
   ],
   "size": [
-   192,
-   22
+   216,
+   26
   ]
  },
  {
   "image": "wiki-dell.png",
   "task": "Clique sur Taille du texte Grande",
   "box": [
-   780.2,
+   767.7,
    256.8,
    880.2,
-   277.2
+   280.9
   ],
   "size": [
-   192,
-   22
+   216,
+   26
   ]
  },
  {
@@ -213,13 +213,13 @@
   "image": "wiki-mac.png",
   "task": "Clique sur l'onglet Modifier",
   "box": [
-   626.5,
+   580.9,
    144.0,
-   695.2,
+   615.4,
    179.6
   ],
   "size": [
-   99,
+   50,
    32
   ]
  },
@@ -311,28 +311,28 @@
   "image": "wiki-mac.png",
   "task": "Dans Apparence, choisis le thème Sombre",
   "box": [
-   861.1,
+   844.4,
    590.4,
    958.3,
-   614.9
+   619.3
   ],
   "size": [
-   140,
-   22
+   164,
+   26
   ]
  },
  {
   "image": "wiki-mac.png",
   "task": "Clique sur Taille du texte Grande",
   "box": [
-   861.1,
-   308.2,
+   844.4,
+   308.1,
    958.3,
-   332.6
+   337.0
   ],
   "size": [
-   140,
-   22
+   164,
+   26
   ]
  },
  {
