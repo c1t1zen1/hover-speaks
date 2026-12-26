@@ -207,15 +207,23 @@ public final class HoloClient: @unchecked Sendable {
         ])) ?? Data()
     static var rampOn: Bool { Preferences.warmRamp }
     private let rampLock = NSLock()
+    private let leaveLock = NSLock()
+    private var noFallback = false
     private var lastLarge: [String: TimeInterval] = [:]  // host: uptime of the last large request sent there
     private var ramping: Set<String> = []  // hosts with a warm-up under way
+
+    /// The user took back the leave to use H: from now on this client falls back no more, also in a task under way.
+    func forbidFallback() { leaveLock.withLock { noFallback = true } }
+    /// Stays true: when the user allows H again, `Agent.connect` makes another client.
+    var fallbackForbidden: Bool { leaveLock.withLock { noFallback } }
 
     /// `protocols`: simulated answers, for the self-tests.
     public init(apiKey: String, server: ModelServer = .current, protocols: [AnyClass] = []) {
         key = apiKey
         self.server = server
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 60
+        // The stricter of the session's limit and the request's counts, and the user's server may be given longer.
+        config.timeoutIntervalForRequest = server.isOwn ? max(60, server.timeout) : 60
         config.httpMaximumConnectionsPerHost = 4
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         if !protocols.isEmpty { config.protocolClasses = protocols }
@@ -362,6 +370,7 @@ public final class HoloClient: @unchecked Sendable {
                     }
                     return (bytes, response, call)
                 }
+                func mayFallBack(_ status: Int?) -> Bool { !self.fallbackForbidden && server.mayUseH(hasHKey: hasHKey, status: status) }
                 func fallBack() async throws -> (URLSession.AsyncBytes, URLResponse, call: Int) {
                     Self.countFallback()
                     sentTo = nil
@@ -370,17 +379,17 @@ public final class HoloClient: @unchecked Sendable {
                 }
                 let (bytes, response): (URLSession.AsyncBytes, URLResponse)
                 let call: Int
-                if let own, server.mayUseH(hasHKey: hasHKey, status: nil), Self.isDown(own) {
+                if let own, mayFallBack(nil), Self.isDown(own) {
                     (bytes, response, call) = try await fallBack()
                 } else if let own {
                     var opened: (URLSession.AsyncBytes, URLResponse, call: Int)?
                     do {
                         opened = try await open(onH: false)
-                    } catch  where Self.unreachable(error) && server.mayUseH(hasHKey: hasHKey, status: nil) && !Task.isCancelled {
+                    } catch  where Self.unreachable(error) && mayFallBack(nil) && !Task.isCancelled {
                         opened = nil
                     }
                     let status = (opened?.1 as? HTTPURLResponse)?.statusCode
-                    if let opened, status == 200 || !server.mayUseH(hasHKey: hasHKey, status: status) {
+                    if let opened, status == 200 || !mayFallBack(status) {
                         (bytes, response, call) = opened
                     } else {
                         if let opened { CallMeter.shared.drop(opened.call) }

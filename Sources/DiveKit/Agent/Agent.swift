@@ -289,8 +289,9 @@ import ImageIO
     }
     private var keepAlive: Task<Void, Never>?
 
-    /// The model settings changed: they apply now, or once the task under way has ended.
+    /// The model settings changed: they apply now, or once the task under way has ended. Leave to use H ends at once.
     public func modelChanged() {
+        if !Preferences.fallbackToH { client?.forbidFallback() }
         modelPending = true
         if !busy { takeUpModel() }
     }
@@ -300,6 +301,7 @@ import ImageIO
         modelPending = false
         settings.model = Preferences.model ?? HoloModels.main
         settings.fallbackModel = Preferences.fallbackModel
+        activeModel = settings.model  // the microphone may still be on: this session goes on with the new one
         poolStore = nil
         client = nil
         prepare()
@@ -309,7 +311,7 @@ import ImageIO
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
     func connect(_ key: String) -> HoloClient {
-        if let client, client.key == key, client.server == ModelServer.current { return client }
+        if let client, client.key == key, client.server == ModelServer.current, !client.fallbackForbidden { return client }
         let fresh = HoloClient(apiKey: key)
         client = fresh
         return fresh
@@ -665,8 +667,8 @@ import ImageIO
         }
     }
 
-    /// What words that arrive during a task are, judged by Holo. nil: no judge here (a self-hosted model, `asides`
-    /// off), the word rules decide.
+    /// What words that arrive during a task are, judged by the model. nil: no judge here (`asides` off), the word rules
+    /// decide.
     private func interjection(_ text: String, handsFree: Bool) -> Task<Interjection.Kind, Never>? {
         guard settings.asides, let client, let task = currentRequest else { return nil }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
@@ -680,7 +682,8 @@ import ImageIO
                 let choice = try await Decide.choose(prompt, among: Interjection.letters.map(\.letter), client: client)
                 let decided = Interjection.decide(
                     Interjection.kinds(choice.p), addressed: vouched ? 0 : addressed, aside: aside, doubt: handsFree ? Doubt.floor : nil)
-                let kind = Interjection.checked(vouched && decided == .none ? .correction : decided, text)
+                let kept = vouched || Interjection.keeps(measured: choice.measured, handsFree: handsFree)
+                let kind = Interjection.checked(kept && decided == .none ? .correction : decided, text)
                 self?.log?.event(
                     "interjection", metrics: .init(ms: choice.ms),
                     debug: ["kind": kind.rawValue, "text": text, "p": choice.p.mapValues { ($0 * 1000).rounded() / 1000 }])

@@ -52,7 +52,9 @@ public enum ServerCheck {
     }
 
     public static func report(base: URL, key: String?, model: String?, toolChoice: String?, timeout: TimeInterval) async -> Report {
-        let session = URLSession(configuration: .ephemeral, delegate: SameServer(), delegateQueue: nil)
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = max(60, timeout)  // the stricter of this and the request's limit counts
+        let session = URLSession(configuration: config, delegate: SameServer(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         return await report(base: base, key: key, model: model, toolChoice: toolChoice, timeout: timeout) { request in
             let (data, response) = try await session.data(for: request)

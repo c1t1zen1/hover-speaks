@@ -74,12 +74,16 @@ public enum Interjection {
         return .correction
     }
 
+    /// Whether words that the model finds to be nothing still go into the task. Typed words and push to talk are for Hover,
+    /// and a server without probabilities gives a bare letter, which is no confident verdict.
+    static func keeps(measured: Bool, handsFree: Bool) -> Bool { !measured && !handsFree }
+
     /// A plain yes is neither a question nor another task: it can be the answer to what Hover is asking.
     static func checked(_ kind: Kind, _ text: String) -> Kind {
         (kind == .question || kind == .replacement) && OrderGate.approves(text) ? .correction : kind
     }
 
-    /// Without a judge (a self-hosted model, `asides` off): word rules. They never find a question.
+    /// Without a judge (`asides` off, or a typed word whose check failed): word rules. They never find a question.
     public static func rules(_ text: String) -> Kind {
         if Agent.isNewTask(text) { return .replacement }
         // "you", "okay": not worth stopping the task for.
