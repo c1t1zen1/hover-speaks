@@ -3136,6 +3136,9 @@ import ImageIO
             guard let now = screen.pixels(reflex.zone, checked: true, side: Pixels.fine) else {
                 return refuse("I could not see the zone.")
             }
+            // A model that counts another way is told so.
+            let clicks = c.client.clicks, picture = c.frame.pixelSize
+            let place: ((Double, Double) -> String)? = clicks == .grid ? nil : { clicks.shown($0, $1, picture: picture) }
             let eye: LocalEye
             if let last = lastReflex, call.name == Reflex.again || last.worked && reflex.repeats(last.reflex) {
                 last.eye.forget()
@@ -3144,10 +3147,10 @@ import ImageIO
             } else {
                 guard let shown = Pixels(jpeg: c.frame.jpeg, zone: reflex.zone, side: Pixels.fine) else { return refuse("I could not see the zone.") }
                 guard let new = LocalEye(shown: shown, now: now, names: reflex.things) else {
-                    return refuse(LocalEye.missed(reflex.things.map(\.name), shown, zone: reflex.zone))
+                    return refuse(LocalEye.missed(reflex.things.map(\.name), shown, zone: reflex.zone, place: place))
                 }
                 let lost = reflex.things.map(\.name).filter { !new.names.contains($0) }
-                guard lost.isEmpty else { return refuse(LocalEye.missed(lost, shown, zone: reflex.zone)) }
+                guard lost.isEmpty else { return refuse(LocalEye.missed(lost, shown, zone: reflex.zone, place: place)) }
                 eye = new
             }
             let known = lastReflex?.eye === eye && lastReflex?.worked == true
@@ -3176,7 +3179,7 @@ import ImageIO
                     words: {
                         guard let jpeg = screen.frame()?.jpeg else { return [] }
                         return await ClickGuard.aside { Reflex.words(ScreenText.place(jpeg) ?? [], near: reflex.zone) }
-                    }))
+                    }, place: place ?? { "\(Int($0)),\(Int($1))" }))
             turn.touched = true; turn.needsFreshFrame = true; run.changed = true
             defer {
                 log?.event(

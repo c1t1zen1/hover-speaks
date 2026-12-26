@@ -91,7 +91,7 @@ enum SpeechRelay {
 }
 
 /// Which way to an Apple voice is asked first. `AVSpeechSynthesizer` as a rule; once two sentences in a row needed the backup, `say` comes first
-/// for ten minutes. One slow sentence is no sign: a large voice takes its time to load.
+/// for ten minutes, or until the synthesizer, then the backup, is heard first. One slow sentence is no sign: a large voice takes its time to load.
 struct AppleRoute {
     static let lasts: TimeInterval = 600
     private var needed = 0
@@ -101,7 +101,7 @@ struct AppleRoute {
     mutating func heard(backup: Bool, at now: TimeInterval) {
         if !backup {
             (needed, until) = (0, 0)
-        } else if !startsWithBackup(at: now) {  // while `say` goes first, the synthesizer is not asked: nothing new is known about it
+        } else if !startsWithBackup(at: now) {  // while `say` goes first, that it was heard says nothing new about the synthesizer
             needed += 1
             if needed == 2 { (needed, until) = (0, now + Self.lasts) }
         }

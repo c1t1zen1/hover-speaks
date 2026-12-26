@@ -338,8 +338,9 @@ public enum AXTarget {
                 guard hits.isEmpty, !hit.actionable || match(description: described, name: hit.name) == 0 else { return hits }
                 return own.filter { named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area) }
             }
+            func matters(_ name: String) -> Bool { ActionGate.mayMatter(name) || ControlChoice.closes(name) }
             func choose(_ found: [AXElement], all: Bool) -> AXElement? {
-                let harmless = !ActionGate.mayMatter(described) && !found.contains { ActionGate.mayMatter($0.name) }
+                let harmless = !matters(described) && !found.contains { matters($0.name) }
                 guard let index = ControlChoice.pick(found.map(\.frame), at: p, harmless: harmless, all: all) else { return nil }
                 let best = found[index]
                 guard best.enabled, hypot(best.center.x - p.x, best.center.y - p.y) <= ControlChoice.reach, !hit.actionable || best.role == hit.role,
@@ -349,7 +350,7 @@ public enum AXTarget {
             }
             // Around the point first: a window can be too large to be searched as a whole.
             let close =
-                ActionGate.mayMatter(described)
+                matters(described)
                 ? []
                 : meant(
                     controls(

@@ -27,9 +27,10 @@ same Apple voice. Its sound goes through the same player, so the microphone rule
 | File | What |
 | --- | --- |
 | `Speech/SpeechRelay.swift` (new, Foundation) | `enum SpeechRelay`: `static func sound(_ first: AsyncThrowingStream<Data, Error>, patience: TimeInterval, backup: @escaping @Sendable () -> AsyncThrowingStream<Data, Error>, used: @escaping @Sendable (Bool) -> Void) -> AsyncThrowingStream<Data, Error>`. The backup starts when `first` fails, ends without audible sound, or gives none for `patience` seconds. Whichever is heard first is used, the other is cancelled. `used(true)`: the backup spoke. Cancelling the reader cancels both. |
-| same file | `struct AppleRoute`: `mutating func heard(backup: Bool, at: TimeInterval)`, `func startsWithBackup(at: TimeInterval) -> Bool`. After two sentences in a row that needed the backup it comes first, for ten minutes. Then `write` is tried again. |
+| same file | `struct AppleRoute`: `mutating func heard(backup: Bool, at: TimeInterval)`, `func startsWithBackup(at: TimeInterval) -> Bool`. After two sentences in a row that needed the backup it comes first, for ten minutes or until `write` is heard first. Then `write` is tried first again. |
 | `Speech/SayVoice.swift` (new, Foundation) | `struct Listed { name, language }`, `static func list(_ output: String) -> [Listed]` (`say -v ?`), `static func pick(name:detail:language:from:) -> String?`, `static func arguments(voice: String?, speed: Double, file: String) -> [String]`, `static func text(_ sentence: String) -> String` (no `[[…]]` commands). |
 | `Speech/SayEngine.swift` (new) | Runs `say`: text on its standard input, a WAV of 24 kHz PCM16 in a private folder that is removed at the end. Ended on cancel and after 15 s. |
+| `Speech/MayHang.swift` (new, Foundation) | Calls to macOS that may never return, each on a queue of its own: a synthesizer that hangs holds up neither `say` nor the next sentence. |
 | `Speech/AppleVoices.swift` | `sound` uses the relay (patience 1.5 s) and `AppleRoute`. |
 | `Speech/VoiceReadiness.swift`, `Mouth.swift` | Apple's voice gets 6 s for its first sound, not 4: both ways have to fit. |
 | `Sources/HoverBench/Voices.swift` (new) | `HoverBench --voices ["text"]`: for each way, the time to the first sound and the length. Nothing is played. |
@@ -52,7 +53,7 @@ Tests: `Tests/SelfTest/ControlChoice.swift`, `controlChoiceChecks()`, `dragEndCh
 
 | File | What |
 | --- | --- |
-| `Model/ClickScale.swift` (new, Foundation) | `enum ClickScale: String { case grid, pixels, unit }`. `static func read(_ answers: [(x: Double, y: Double)]) -> ClickScale?` against the test picture's targets. `func onGrid(_ arguments: String, tool: String, picture: (width: Int, height: Int)) -> String?`: nil when nothing changes. `static func size(ofJPEG: Data) -> (width: Int, height: Int)?`. |
+| `Model/ClickScale.swift` (new, Foundation) | `enum ClickScale: String { case grid, pixels, unit }`. `static func read(_ answers: [(x: Double, y: Double)]) -> ClickScale?` against the test picture's targets. `func onGrid(_ arguments: String, tool: String, picture: (width: Int, height: Int)?) -> String?`: nil when nothing changes. `static func size(ofJPEG: Data) -> (width: Int, height: Int)?`. |
 | `Model/ServerRules.swift` | `ServerFacts.clicks: ClickScale`, stored as `pixelClicks` / `unitClicks`. |
 | `Model/ServerCheck.swift` | After the tool test: two requests with a picture (1120 × 700, a red and a blue square) and Hover's own `click` tool. New result `.missesTarget`: the model cannot be used. |
 | `Model/Holo.swift` | `ToolCall.placed: String?`: the arguments on the 0–1000 grid. `args` reads it first, `arguments` stays what the model wrote. Set where the client gives out a call, only when the user's own server answered. |

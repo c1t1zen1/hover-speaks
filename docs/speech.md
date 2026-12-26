@@ -18,7 +18,8 @@ makes no sound, the other kind says the sentence. Hover sends no text to a speec
 
 Hover asks macOS for the sound of your Mac's voices in two ways. The first gives it piece by piece. If that gives no sound
 within a second and a half, macOS's own `say` command reads the same sentence with the same voice, into a temporary file that
-is deleted at once. After two such sentences in a row, `say` goes first for ten minutes. Its first sound comes a little later.
+is deleted at once. After two such sentences in a row, `say` goes first for ten minutes, or until the first way is quicker again.
+Its first sound comes a little later.
 To see what each way does on your Mac, without playing anything, run `.build/swiftc/release/HoverBench --voices`.
 
 ### How much it says

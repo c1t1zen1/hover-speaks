@@ -282,7 +282,7 @@ private func tone() -> Data {
             #!/bin/sh
             here="\(root.path)"
             echo "$*" >> "$here/asked"
-            if [ "$1 $2" = "-v ?" ]; then echo 'Ava (Premium)       en_US    # Hello!'; exit 0; fi
+            if [ "$1 $2" = "-v ?" ]; then cat "$here/list" 2>/dev/null || echo 'Ava (Premium)       en_US    # Hello!'; exit 0; fi
             while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
             cat > "$here/heard"
             ls -ld "$(dirname "$out")" > "$here/folder"
@@ -294,6 +294,7 @@ private func tone() -> Data {
         return script
     }
     func note(_ name: String) -> String { (try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)) ?? "" }
+    func openFiles() -> Int { ((try? files.contentsOfDirectory(atPath: "/dev/fd")) ?? []).count }
     func leftovers() -> [String] { (try? files.contentsOfDirectory(atPath: work.path)) ?? ["?"] }
     let voice = SpeechVoice(engine: .apple, id: "ava", name: "Ava", language: "en-US", detail: "Premium")
 
@@ -312,7 +313,31 @@ private func tone() -> Data {
     let calls = note("asked")
     let none = await readAll(good.sound("Bonjour.", voice: french, speed: 1))
     let blank = await readAll(good.sound(" \n", voice: voice, speed: 1))
-    check(none.error == .noVoice("fr-FR") && blank.error == .silent && note("asked") == calls, "no voice or no word: nothing is run")
+    check(none.error == .noVoice("fr-FR") && blank.error == .silent && note("asked") == calls + "-v ?\n", "no voice or no word: nothing is read")
+    _ = await readAll(good.sound("Bonjour.", voice: french, speed: 1))
+    check(note("asked") == calls + "-v ?\n", "a voice that is not there is looked for once more, not at each sentence")
+
+    // A voice installed while Hover runs, and what a Hover that ended in the middle of a sentence left behind.
+    let old = work.appendingPathComponent("HoverSpeaks-say-old"), new = work.appendingPathComponent("HoverSpeaks-say-new"),
+        other = work.appendingPathComponent("other")
+    for folder in [old, new, other] { try? files.createDirectory(at: folder, withIntermediateDirectories: true) }
+    for folder in [old, other] { try? files.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90)], ofItemAtPath: folder.path) }
+    let open = openFiles()
+    for index in 0..<12 {
+        let read = await readAll(good.sound("Number \(index).", voice: voice, speed: 1))
+        if read.error != nil { check(false, "sentence \(index): \(read.error.map { "\($0)" } ?? "")") }
+    }
+    check(openFiles() - open < 12, "no file stays open: \(open) before 12 sentences, \(openFiles()) after")
+    let fresh = SayEngine(program: program("say2", #"ls "$(dirname "$out")" > "$here/inside"; cp "$here/tone.wav" "$out""#), folder: work)
+    let first = await readAll(fresh.sound("One.", voice: voice, speed: 1))
+    check(first.error == nil && Set(leftovers()) == ["HoverSpeaks-say-new", "other"], "only an old folder of its own is removed: \(leftovers())")
+    check(!note("inside").contains("sentence.txt"), "the words are gone while it still reads: \(note("inside"))")
+    for folder in [new, other] { try? files.removeItem(at: folder) }
+    let list = root.appendingPathComponent("list")
+    try? Data("Ava (Premium)       en_US    # Hello!\nSerena       en_GB    # Hello!\n".utf8).write(to: list)
+    let serena = SpeechVoice(engine: .apple, id: "serena", name: "Serena", language: "en-GB")
+    _ = await readAll(good.sound("One.", voice: serena, speed: 1))
+    check(note("asked").contains("\n-v Serena -o "), "a voice installed meanwhile is found")
 
     for (name, then, why) in [
         ("say fails", "exit 3", .engine("say failed (status 3)")), ("it writes no file", "exit 0", .silent),
@@ -351,4 +376,29 @@ private func tone() -> Data {
     let late = await readAll(slow.sound("One.", voice: voice, speed: 1))
     let pid = await running()
     check(late.error == .engine("say took too long") && pid.map(gone) == true && leftovers().isEmpty, "past its time: ended: \(leftovers())")
+}
+
+// Calls that may never return.
+func mayHangChecks() async {
+    let stuck = DispatchSemaphore(value: 0)
+    let calls = MayHang(most: 2)
+    let answer = await calls.value(within: 5) { 7 }
+    check(answer == 7, "a call that returns gives its answer")
+    let start = Date()
+    let none = await calls.value(within: 0.2) { () -> Int in
+        stuck.wait()
+        return 1
+    }
+    check(none == nil && Date().timeIntervalSince(start) < 2, "one that hangs is given up")
+    let next = await calls.value(within: 5) { 8 }
+    check(next == 8, "and holds up no other")
+    calls.run { stuck.wait() }
+    let begun = Told()
+    check(!calls.run { begun.add(true) }, "with too many that hang, no more are made")
+    stuck.signal()
+    stuck.signal()
+    // Asked until it goes: once is enough.
+    _ = await soon(within: 5) { !begun.all.isEmpty || calls.run { begun.add(false) } }
+    let went = await soon(within: 5) { !begun.all.isEmpty }
+    check(went && !begun.all.contains(true), "until one returns")
 }

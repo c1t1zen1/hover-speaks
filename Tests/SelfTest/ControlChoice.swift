@@ -34,11 +34,18 @@ func controlChoiceChecks() {
     check(pick([box(0, 0, 0, 0), box(100)], 90) == 1, "a control without a size is no target")
     check(pick([box(.nan), box(100)], 90) == 1, "nor one whose place cannot be read")
 
+    for name in ["Close", "Close tab button", "the X in the corner", "×", "Quit", "Annuler", "Schließen", "Réduire", "Stop sharing"] {
+        check(ControlChoice.closes(name), "\(name) closes or leaves something")
+    }
+    for name in ["Edit", "Preview", "Closet", "Weekend", "Next page", "Export", ""] { check(!ControlChoice.closes(name), "\(name) does not") }
+
     check(ControlChoice.places([]) == nil && ControlChoice.places(["312,440"]) == nil, "nothing to choose from")
     check(
         ControlChoice.places(["312,440", "312,520"])
             == "Nothing clicked: 2 controls here have that name, at 312,440 and 312,520. Click the one you mean, at its own place.",
         "Holo is told where each one is")
+    let nine = ControlChoice.places((1...9).map { "\($0),\($0)" }) ?? ""
+    check(nine.contains("9 controls") && nine.contains("8,8…") && !nine.contains("9,9"), "one more than are listed: \(nine)")
     let many = ControlChoice.places((1...12).map { "\($0),\($0)" }) ?? ""
     check(many.contains("12 controls") && many.contains("8,8") && !many.contains("9,9"), "the first eight: \(many)")
 }

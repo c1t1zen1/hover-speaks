@@ -3,7 +3,7 @@ import Foundation
 /// Which control Holo means when its point is beside every control that has the name it gave.
 ///
 /// Many “Edit” buttons can be on one screen. The one right next to the point is meant when no other is nearly as close. Otherwise Hover
-/// does not guess: Holo is told where each one is. What sends, deletes or pays is never chosen by distance.
+/// does not guess: Holo is told where each one is. What sends, deletes, pays or closes is never chosen by distance.
 enum ControlChoice {
     /// Farther from the point than this, a control is not the obvious one (points).
     static let near: CGFloat = 24
@@ -35,6 +35,23 @@ enum ControlChoice {
     /// From the point to the edge of the control; 0 inside it.
     static func distance(_ frame: CGRect, _ p: CGPoint) -> CGFloat {
         hypot(max(frame.minX - p.x, 0, p.x - frame.maxX), max(frame.minY - p.y, 0, p.y - frame.maxY))
+    }
+
+    /// Words of controls that close or leave something: of two such, the wrong one loses the user's place, or their work.
+    private static let closing: Set = [
+        "close", "quit", "exit", "leave", "end", "stop", "cancel", "dismiss", "discard", "abort", "minimize", "minimise", "hide",
+        "fermer", "quitter", "sortir", "arreter", "annuler", "masquer", "reduire", "schliessen", "beenden", "verlassen", "abbrechen", "stoppen",
+        "ausblenden", "cerrar", "salir", "cancelar", "detener", "ocultar", "descartar", "fechar", "sair", "parar", "chiudi", "esci", "annulla", "ferma",
+        "nascondi", "sluiten", "afsluiten", "annuleren", "verbergen", "zamknij", "zakoncz", "anuluj", "stang", "avsluta", "avbryt", "lukk", "avslutt",
+        "luk", "afslut", "annuller", "sulje", "lopeta", "peruuta", "x",
+    ]
+
+    /// Whether a name or a description is, or may be, of such a control.
+    static func closes(_ label: String) -> Bool {
+        let plain = label.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+            .replacingOccurrences(of: "ß", with: "ss")
+        return plain.contains { "×✕✖⨯╳".contains($0) }
+            || plain.components(separatedBy: CharacterSet.alphanumerics.inverted).contains(where: closing.contains)
     }
 
     /// What Holo is told when several controls have the name it gave: where they are, in its own numbers, the nearest first.

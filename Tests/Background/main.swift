@@ -443,8 +443,8 @@ await scenario("same names") {
         print("  \(described): \(result.kind) \(result.element?.description ?? "") in \(Int(result.ms)) ms, others \(result.others)")
         return result
     }
-    let edit = boxes("Edit"), preview = boxes("Preview"), delete = boxes("Delete")
-    check(edit.count == 2 && preview.count == 2 && delete.count == 2, "same names: the page is there")
+    let edit = boxes("Edit"), preview = boxes("Preview"), delete = boxes("Delete"), close = boxes("Close")
+    check(edit.count == 2 && preview.count == 2 && delete.count == 2 && close.count == 2, "same names: the page is there")
     if let window = windows(pid).first, let first = edit.first {
         let all = AXTarget.controls(pid: pid, around: first.origin, within: 220, inWindow: window)
         print("  the whole window: \(all.isEmpty ? "too large" : "\(all.count) controls")")
@@ -455,8 +455,10 @@ await scenario("same names") {
     }
     let between = beside("Preview", "Preview button", up: 18)
     check(between?.kind != .snapped, "same names: no guess between two")
-    let risky = beside("Delete", "Delete button")
-    check(risky?.kind != .snapped, "same names: nothing that deletes is chosen by distance")
+    for name in ["Delete", "Close"] {
+        let risky = beside(name, name + " button")
+        check(risky?.kind != .snapped, "same names: “\(name)” is not chosen by distance")
+    }
 }
 
 await scenario("list") {

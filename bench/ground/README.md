@@ -2,7 +2,7 @@
 
 Two sets for `HoverBench --ground`. Each task asks for one click. It counts as a hit if the click lands inside the target's box.
 
-- `tasks.json`: real public pages (Wikipedia, GitHub, Lichess, 2048) at 1920 and 1440 wide. Made by `make_tasks.py`.
+- `tasks.json`: real public pages (Wikipedia, GitHub, 2048) at 1920 and 1440 wide. Made by `make_tasks.py`.
 - `wide.json`: one made-up desktop page, `wide.html`, at 2560x1440 and 3440x1440 (1x). It has 40 targets per picture, all small dense controls with 11 to 13 px text. Made by `make_wide.mjs`.
 
 ## Making the wide set
