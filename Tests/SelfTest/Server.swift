@@ -11,6 +11,8 @@ final class SimulatedServer: URLProtocol {
     nonisolated(unsafe) static var tokens: [String: [String: Double]]?
     /// A server without token probabilities: it answers every request with this word.
     nonisolated(unsafe) static var word: String?
+    /// The stream a host answers with, by host; it then needs no `status`.
+    nonisolated(unsafe) static var streams: [String: String] = [:]
     nonisolated(unsafe) private static var bearers: Set<String> = []
     /// What went in the Authorization header since the last call, with the host.
     static func sent() -> Set<String> {
@@ -41,6 +43,13 @@ final class SimulatedServer: URLProtocol {
         Self.lock.withLock {
             Self.hosts.append(request.url!.host!)
             if let bearer = request.value(forHTTPHeaderField: "Authorization") { Self.bearers.insert(request.url!.host! + " " + bearer) }
+        }
+        if let stream = Self.streams[request.url!.host!] {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(stream.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         }
         if let word = Self.word {
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -186,6 +195,56 @@ private func serverChoiceChecks() async {
     Preferences.server = saved
 }
 
+/// The points of the user's model go on the grid as the client gives a call out. H's are there already.
+@MainActor private func clickScaleStreamChecks() async {
+    defer { SimulatedServer.streams = [:]; _ = SimulatedServer.asked(); _ = SimulatedServer.sent() }
+    SimulatedServer.status = nil  // a host without a stream does not answer
+    func clicks(at x: Double, _ y: Double) -> String {
+        let function: [String: Any] = ["name": "click", "arguments": #"{"element":"Send","x":\#(x),"y":\#(y)}"#]
+        let chunk: [String: Any] = ["choices": [["delta": ["tool_calls": [["index": 0, "id": "c", "function": function] as [String: Any]]]]]]
+        return "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: chunk), as: UTF8.self) + "\n\ndata: [DONE]\n\n"
+    }
+    let screen = Message.user([.jpeg(jpegHeaders(1120, 700)), .text("Click Send")])
+    func call(_ port: Int?, _ scale: ClickScale, fallback: Bool = false) async -> HoloClient.ToolCall? {
+        var server = ModelServer()
+        if let port {
+            let url = URL(string: "http://127.0.0.1:\(port)/v1")!
+            var facts = ServerFacts()
+            facts.clicks = scale
+            Preferences.setFacts(facts, url, model: "mine")
+            server = ModelServer(base: url, model: "mine", fallbackToH: fallback, timeout: 20)
+        }
+        var options = HoloClient.Options()
+        options.model = port == nil ? HoloModels.main : "mine"
+        let client = HoloClient(apiKey: "hk-test", server: server, protocols: [SimulatedServer.self])
+        do {
+            for try await event in client.stream(messages: [screen], tools: HoloTools.schemas, options: options) {
+                if case .toolCall(let call) = event { return call }
+            }
+        } catch { check(false, "the simulated model answers: \(error)") }
+        return nil
+    }
+    SimulatedServer.streams = ["127.0.0.1": clicks(at: 560, 350)]
+    let pixel = await call(8087, .pixels)
+    check(pixel?.args["x"] as? Int == 500 && pixel?.args["y"] as? Int == 500, "pixels of the newest screenshot: \(String(describing: pixel?.placed))")
+    check(pixel.map { HoloTools.translate(name: $0.name, args: $0.args).lines } == ["click 500,500"], "and so is the click")
+    let replayed = Message.assistant("", calls: pixel.map { [$0] } ?? []).json["tool_calls"] as? [[String: Any]]
+    let written = (replayed?.first?["function"] as? [String: Any])?["arguments"] as? String
+    check(written == pixel?.arguments && written?.contains("560") == true, "the history keeps what the model wrote: \(written ?? "")")
+    let grid = await call(8088, .grid)
+    check(grid != nil && grid?.placed == nil && grid?.args["x"] as? Double == 560, "a grid model is taken at its word")
+    SimulatedServer.streams = ["127.0.0.1": clicks(at: 0.5, 0.25)]
+    let unit = await call(8089, .unit)
+    check(unit?.args["x"] as? Int == 500 && unit?.args["y"] as? Int == 250, "from 0 to 1: \(String(describing: unit?.placed))")
+
+    // The user's server is down and H answers in its place, then H alone: its points stay.
+    SimulatedServer.streams = ["api.hcompany.ai": clicks(at: 560, 350), "api.eu.hcompany.ai": clicks(at: 560, 350)]
+    for (port, fallback) in [(8090, true), (nil, false)] as [(Int?, Bool)] {
+        let h = await call(port, .pixels, fallback: fallback)
+        check(h != nil && h?.placed == nil && h?.args["x"] as? Double == 560, "H's points are not converted: \(String(describing: h?.placed))")
+    }
+}
+
 /// With a server of the user's own and no leave to use H, nothing goes to H: not a step, a check or a warm-up.
 @MainActor func ownServerChecks() async {
     let facts = Preferences.serverFacts
@@ -215,6 +274,7 @@ private func serverChoiceChecks() async {
         check(!asked.isEmpty && asked.allSatisfy { $0 == "127.0.0.1" }, "nothing goes to H (\(status ?? 0)): \(asked)")
     }
     check(!SimulatedServer.sent().contains { $0.contains("hk-test") }, "the H key stays home")
+    await clickScaleStreamChecks()
 
     SimulatedServer.status = nil
     _ = await ask(client(8081, fallback: true))

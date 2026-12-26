@@ -180,7 +180,7 @@ struct ModelPage: View {
                 if name.isEmpty, models.count == 1 { name = models[0] }
             } else if good {
                 passed = (run, report.facts)
-                message = "It works: the model reads pictures and calls tools."
+                message = "It works: the model reads pictures, calls tools and clicks in the right place."
             }
         }
     }

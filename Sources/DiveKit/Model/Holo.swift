@@ -127,15 +127,19 @@ public final class HoloClient: @unchecked Sendable {
         public let name: String
         /// The raw JSON arguments, replayed verbatim in the history.
         public let arguments: String
+        /// The arguments with their points on the 0–1000 grid, when the model counts them another way (`ClickScale`).
+        public var placed: String?
 
-        public init(id: String, name: String, arguments: String) {
+        public init(id: String, name: String, arguments: String, placed: String? = nil) {
             self.id = id
             self.name = name
             self.arguments = arguments
+            self.placed = placed
         }
 
+        /// What Hover acts on.
         public var args: [String: Any] {
-            (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            (try? JSONSerialization.jsonObject(with: Data((placed ?? arguments).utf8))) as? [String: Any] ?? [:]
         }
     }
 
@@ -318,6 +322,7 @@ public final class HoloClient: @unchecked Sendable {
             // The user's server, once a request has gone to it: a failure from then on is theirs, not H's.
             var sentTo: URL?
             var metered: Int?  // the call under way, for the task's cost
+            var clicks = ClickScale.grid  // how the model that answers counts its points
             do {
                 // The server other than the H Models API, if any: the model's own, else the user's. A request that fails
                 // there fails; it goes to H only if the user allows that, since it carries their screen.
@@ -341,7 +346,9 @@ public final class HoloClient: @unchecked Sendable {
                     if inEurope { request.timeoutInterval = 15 }  // a cold server can take ~10 s
                     if !isH {
                         request.timeoutInterval = server.timeout
-                        Preferences.facts(own!, model: body["model"] as? String ?? options.model).apply(to: &body)
+                        let facts = Preferences.facts(own!, model: body["model"] as? String ?? options.model)
+                        facts.apply(to: &body)
+                        clicks = facts.clicks
                         sentTo = own
                     }
                     request.httpBody = try ToolJSON.body(body)
@@ -374,6 +381,7 @@ public final class HoloClient: @unchecked Sendable {
                 func fallBack() async throws -> (URLSession.AsyncBytes, URLResponse, call: Int) {
                     Self.countFallback()
                     sentTo = nil
+                    clicks = .grid  // H's points are on it already
                     continuation.yield(.fellBack)
                     return try await open(onH: true)
                 }
@@ -416,6 +424,13 @@ public final class HoloClient: @unchecked Sendable {
                 }
                 metered = call
                 continuation.yield(.firstByte)
+                // The one place where a model's points go on the grid: before anything, a safety check included, reads them.
+                let picture = clicks == .pixels ? ClickScale.screenSize(in: payload) : nil
+                func give(_ event: Event) {
+                    guard case .toolCall(var call) = event else { continuation.yield(event); return }
+                    call.placed = clicks.onGrid(call.arguments, tool: call.name, picture: picture)
+                    continuation.yield(.toolCall(call))
+                }
                 var parser = HoloStreamParser()
                 let inEurope = response.url?.absoluteString.hasPrefix(HServer.europe.base) == true
                 let started = ProcessInfo.processInfo.systemUptime
@@ -425,13 +440,13 @@ public final class HoloClient: @unchecked Sendable {
                     if inEurope, HServer.tooSlow(pieces: pieces, seconds: ProcessInfo.processInfo.systemUptime - started) {
                         HServer.leaveEurope()  // from the next request on: this answer has begun
                     }
-                    for event in parser.feed(line) { continuation.yield(event) }
+                    for event in parser.feed(line) { give(event) }
                     if parser.finished { break }
                 }
                 for event in parser.finish() {
                     // Counted before the caller learns the call is over.
                     if case .done(_, let usage) = event { CallMeter.shared.end(call, tokens: usage.map(\.tokens)) }
-                    continuation.yield(event)
+                    give(event)
                 }
                 continuation.finish()
             } catch {

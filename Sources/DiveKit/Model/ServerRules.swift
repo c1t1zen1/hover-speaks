@@ -166,15 +166,21 @@ public struct ServerFacts: Sendable, Equatable {
     public var noTemplateKwargs = false
     /// It wants `max_completion_tokens` instead of `max_tokens`.
     public var maxCompletionTokens = false
+    /// The scale in which its model clicks, as the test picture showed it.
+    public var clicks = ClickScale.grid
 
     public init(_ stored: [String: Bool] = [:]) {
         logprobs = stored["logprobs"]
         noTemplateKwargs = stored["noTemplateKwargs"] ?? false
         maxCompletionTokens = stored["maxCompletionTokens"] ?? false
+        clicks = stored["pixelClicks"] == true ? .pixels : stored["unitClicks"] == true ? .unit : .grid
     }
 
     public var stored: [String: Bool] {
-        var out = ["noTemplateKwargs": noTemplateKwargs, "maxCompletionTokens": maxCompletionTokens]
+        var out = [
+            "noTemplateKwargs": noTemplateKwargs, "maxCompletionTokens": maxCompletionTokens, "pixelClicks": clicks == .pixels,
+            "unitClicks": clicks == .unit,
+        ]
         out["logprobs"] = logprobs
         return out
     }
