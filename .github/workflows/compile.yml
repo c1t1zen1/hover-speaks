@@ -18,3 +18,15 @@ jobs:
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
       - name: Self-tests
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
+      # Pictures of the setup and Settings pages, to look at. A failure here does not fail the compile check.
+      - name: Page snapshots
+        if: github.ref == 'refs/heads/hs/settings'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: DYLD_FRAMEWORK_PATH="$PWD/$(scripts/sparkle.sh)" .build/swiftc/debug/Hover --snapshot-setup "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/hs/settings'
+        continue-on-error: true
+        with:
+          name: page-snapshots
+          path: ${{ runner.temp }}/shots
