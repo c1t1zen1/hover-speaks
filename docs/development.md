@@ -126,6 +126,9 @@ the five known failures and the limits of the simulated environment.
 `Tests/Spreadsheets/run.sh numbers` (or `excel`) runs the spreadsheet tools in the real app, on new documents closed
 without saving. It is not in CI, which has neither app. `Tests/Finder/run.sh` does the same in Finder, on a new folder.
 
+`Tests/Editing/run.sh` checks text edits, moved cursors and undo in TextEdit, and tries Safari. It opens apps, clicks and
+types, so it takes over the screen and runs only where `CI=true` is set.
+
 The [browser interaction suite](../bench/general/README.md) adds 512 scenarios across 16
 families. It checks final UI state, replays 40 recorded model attempts and checks the
 Swift tool translator in CI. Fresh model decisions and live film lookups are opt-in.

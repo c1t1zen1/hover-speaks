@@ -52,3 +52,19 @@ update feed from H. It can sit beside H's Hover.
 
 Decisions live in files that need only Foundation, with tests that also run on Linux. Sound, Accessibility and windows are
 compiled and tested on macOS. The echo test, real clicks and real voices need a person at a Mac.
+
+## Where the build differs
+
+Read from the code on 25 December 2026.
+
+- **Normal** says the first two sentences of any answer, plus its closing question; a list in them adds up to five
+  items, and a question about an order is said whole.
+- **Voice**: the user can put a local voice first; Apple's then takes over when it makes no sound.
+- **"No" and "stop"** are not heard while Hover reads with the microphone closed (the default). Esc and typing work.
+- **A spoken yes** given with push-to-talk counts although it cut the question short: holding the key silences Hover.
+- **Esc once** silences Hover; it is also ordinary input, so the task can pause for a moment.
+- **Talking over it** also needs its switch on; the test holds for one microphone and speaker pair.
+- **Words found twice**: Holo gets the places and either gives more words or asks the user.
+- **Undo** presses ⌘Z only while the changed app and window are still in front.
+- **Cost**: a model on this Mac or network shows "free on your server".
+

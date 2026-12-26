@@ -12,7 +12,7 @@ In this guide “Hover” means Hover Speaks. It requires an Apple Silicon Mac r
    Then, in **Permissions**, grant Accessibility for clicks and typing, Screen Recording for screen
    capture, and Microphone for voice input. Drag Hover from the setup card into the
    corresponding list if needed. Reopen Hover to apply Screen Recording.
-3. Choose **Account → Sign in with H**.
+3. Choose **Account → Sign in with H** (or [use your own model server](models.md#your-own-server), with no H account).
    Continue with Google in your browser and return to Hover. The app creates a dedicated
    key for your H organization and saves it on your Mac. Choose **Continue**.
 4. In **Voice**, choose **Download** to keep your audio on your Mac: the model is free, needs no account, takes 483 MB and
@@ -68,7 +68,7 @@ tokens the server reported. It does not count speech services.
 | `$0.004` | The reported tokens at a known price: H's published prices as checked on 25 December 2026, or your own |
 | `at least $0.004` | A call ended without saying what it used |
 | `12k tokens` | No price is known for the model, so none is guessed. H publishes none for `holo4-27b-hover`, the default |
-| `free on your server` | The model runs on this Mac or at a private network address |
+| `free on your server` | The model runs on this Mac or your network (a private address or a local name) |
 | `cost unknown` | No call reported its use |
 
 To set a price, in dollars per million tokens (input, cached input, output):
@@ -128,6 +128,28 @@ on the device, Hover tells you so.
 Hover replies in the language of your request and can draft or translate text in another one. Go from French to
 English and back as you like: there is nothing to set. See [Languages](speech.md#languages) for what each
 speech engine hears, and [Speech options](speech.md) for the engines and hands-free checks.
+
+## Changing text and undoing
+
+With the cursor in a note, a message or a field of the app in front, say or type what to change:
+
+- “change Tuesday to Friday”
+- “delete the last sentence”
+- “add ‘and Ana’ after Paul”
+
+Hover finds the words in the text, replaces only those, and reads the text back before it says it is done. If the words
+are there more than once, nothing changes until it knows which you mean; it may ask you. It does not edit terminals or
+password fields, and some apps do not let it select words.
+
+“Undo that” takes back Hover's last change, within [limits](guardrails.md#taking-back-a-change).
+
+Editing in other apps than those in [Tests/Editing](../Tests/Editing/main.swift) is not yet tested on a real Mac.
+
+## Settings and spoken replies
+
+**Settings → Voice**: the voice, its speed, how much Hover says, and talking over it ([how Hover speaks](speech.md#how-hover-speaks)).
+**Settings → Model**: H, your own server or another provider ([models](models.md)). The Hover and Dock menus have
+**Speak Replies** and **Voice**.
 
 ## Working in the background
 

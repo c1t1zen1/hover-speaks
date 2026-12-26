@@ -2,6 +2,7 @@
 
 Hover Speaks can speak with voice models that [MashMouth](https://github.com/c1t1zen1/MashMouth) has already put on this Mac.
 Everything stays on the Mac. Hover downloads nothing and changes nothing in MashMouth's folders.
+Local voices are not yet tested on a real Mac.
 
 ## What you need
 

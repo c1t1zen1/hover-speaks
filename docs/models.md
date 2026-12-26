@@ -42,10 +42,10 @@ No H account is needed. Hover uses that one model, with no per-minute limit and 
 The same settings from a terminal, then relaunch Hover:
 
 ```bash
-defaults write io.holodive.agent baseURL http://127.0.0.1:8080/v1
-defaults write io.holodive.agent model my-model
-defaults write io.holodive.agent ownServerTimeout -int 300
-defaults write io.holodive.agent fallbackToH -bool YES
+defaults write com.c1t1zen.hoverspeaks baseURL http://127.0.0.1:8080/v1
+defaults write com.c1t1zen.hoverspeaks model my-model
+defaults write com.c1t1zen.hoverspeaks ownServerTimeout -int 300
+defaults write com.c1t1zen.hoverspeaks fallbackToH -bool YES
 ```
 
 `HOLO_BASE_URL` and `HOLO_BASE_KEY` in `.env.holo` still work. The key is only sent to that address.
@@ -53,8 +53,8 @@ defaults write io.holodive.agent fallbackToH -bool YES
 To restore the defaults, choose H Models on the Model page, or:
 
 ```bash
-defaults delete io.holodive.agent baseURL
-defaults delete io.holodive.agent model
+defaults delete com.c1t1zen.hoverspeaks baseURL
+defaults delete com.c1t1zen.hoverspeaks model
 ```
 
 ## Checks, and what they send
