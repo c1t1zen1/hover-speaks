@@ -44,6 +44,8 @@ protocol SpeechOutput: AnyObject, Sendable {
     private var heldAt: TimeInterval?
     /// Times in a row that a voice made no sound, and when: after two, the other one is asked first for a while, or every reply would begin late.
     private var failures: [SpeechVoice.Engine: (count: Int, at: TimeInterval)] = [:]
+    /// So for the reply under way.
+    private var swapped = false
     /// Neither voice made a sound: nothing is tried until then.
     private var restsUntil: TimeInterval = 0
 
@@ -75,7 +77,9 @@ protocol SpeechOutput: AnyObject, Sendable {
 
     /// `language`: BCP 47 ("fr-FR").
     func say(_ sentences: [String], language: String, as kind: SpokenText.Kind) {
-        guard Self.now() >= restsUntil else { return }
+        let now = Self.now()
+        guard now >= restsUntil else { return }
+        if !line.busy { swapped = failures[voices.chosen()].map { $0.count >= 2 && now - $0.at < 300 } ?? false }
         carryOut(line.add(sentences, language: language, kind: kind))
     }
 
@@ -134,9 +138,8 @@ protocol SpeechOutput: AnyObject, Sendable {
     }
 
     private func render(_ sentence: SpeechLine.Line, _ other: Bool) {
-        let id = sentence.id, chosen = voices.chosen(), failed = failures[chosen] ?? (0, 0)
-        let isDown = failed.count >= 2 && Self.now() - failed.at < 300
-        let engine = other != isDown ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
+        let id = sentence.id, chosen = voices.chosen()
+        let engine = other != swapped ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
         let voice = voices.voice(engine, sentence.language), speed = voices.speed(), from = voices.engine
         // Not on the main thread: a voice can take its time to load.
         let work = Task.detached(priority: .userInitiated) { [weak self] in
