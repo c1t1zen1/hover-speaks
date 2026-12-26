@@ -94,6 +94,22 @@ public enum HoloTools {
                 "submit": ["type": "boolean", "description": "Press Return after typing"],
             ], ["text"]),
         tool(
+            "edit_text",
+            "Change some words of a text that is already there (a note, a message, a field) and leave the rest as it is: “change Tuesday to Friday”, “delete the last sentence”, “add this after that”. Hover finds the words in the text and reads it back, so do not click or select them first.",
+            [
+                "find": [
+                    "type": "string",
+                    "description":
+                        "The exact words to change, copied from the text. If they are there more than once, take a few words around them too, and repeat these in text",
+                ],
+                "part": ["type": "string", "enum": TextEdit.Part.allCases.map(\.rawValue), "description": "In place of find"],
+                "insert": [
+                    "type": "string", "enum": TextEdit.Insert.allCases.map(\.rawValue),
+                    "description": "Add text before or after that place and keep its words. Leave out to replace them",
+                ],
+                "text": ["type": "string", "description": "The new words. Empty to delete the old ones"], "element": element, "x": x, "y": y,
+            ], ["text"]),
+        tool(
             "hotkey", "Press a key or a shortcut, e.g. return, escape, tab, cmd+l, cmd+shift+t",
             ["keys": ["type": "string", "description": "Keys joined with +"]], ["keys"]),
         tool(
@@ -271,6 +287,19 @@ public enum HoloTools {
             }
             if args["submit"] as? Bool == true { step.lines.append("press return") }
             step.caption = "Type · " + (text.count > 40 ? String(text.prefix(40)) + "…" : text)
+        case "edit_text":
+            switch TextEdit.read(args) {
+            case .failure(let problem): step.error = problem.message
+            case .success(let edit):
+                // A click would drop the selection.
+                if edit.part != .selection, let p = xy() { step.lines.append("click " + p) }
+                step.lines.append(edit.line)
+                let place = edit.find ?? edit.part.map { $0.rawValue.replacingOccurrences(of: "_", with: " ") } ?? ""
+                func brief(_ text: String) -> String { text.count > 30 ? String(text.prefix(30)) + "…" : text }
+                step.caption =
+                    edit.insert != nil
+                    ? "Add · " + brief(edit.text) : edit.text.isEmpty ? "Delete · " + brief(place) : "Edit · \(brief(place)) → \(brief(edit.text))"
+            }
         case "hotkey", "press", "key":
             guard let keys = keyCombo(args["keys"] ?? args["key"]) else { step.error = "hotkey needs keys, e.g. cmd+l."; return step }
             step.lines = ["press " + keys]
@@ -407,6 +436,9 @@ public enum HoloTools {
         ]
         return words.contains { t.contains(" \($0) ") }
     }
+
+    /// Puts text in a field, after a click in it when it has a point.
+    static func writes(_ name: String) -> Bool { name == "write" || name == "edit_text" }
 
     /// `type` reads \n as Return and \\ as a backslash.
     static func escape(_ text: String) -> String {

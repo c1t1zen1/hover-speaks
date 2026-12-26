@@ -95,7 +95,7 @@ import Foundation
         "no no", "nah", "no stop", "no cancel it", "don t buy it", "no don t buy it", "don t delete it", "no don t delete it", "no don t send it",
         "non non", "non arrete", "non pas ca",
         "never mind", "nevermind", "wait no", "no don t", "non", "non merci", "surtout pas", "annule", "annuler", "non annule", "pas maintenant",
-        "laisse tomber", "ne fais pas ca",
+        "laisse tomber", "ne fais pas ca", "annule ca", "annule cela",
         "n envoie pas", "ne l envoie pas", "no gracias", "cancela", "cancelar", "nao", "nao obrigado", "no grazie", "annulla", "nein", "nein danke",
         "abbrechen", "nee", "nee bedankt",
         "annuleer", "nie", "nie dziekuje", "anuluj", "nej", "nej tack", "avbryt", "nei", "nei takk", "nej tak", "annuller", "いいえ", "いや", "だめ", "やめて", "キャンセル",

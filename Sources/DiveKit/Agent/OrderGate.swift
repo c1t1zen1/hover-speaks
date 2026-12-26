@@ -234,6 +234,7 @@ enum OrderGate {
         case .press(let keys, _): return keys.contains("return") || keys.contains("enter") || keys == ["space"] ? .keys : nil
         case .hold(let key): return ["return", "enter", "space"].contains(key) ? .keys : nil
         case .type(let text), .typeReplacing(let text), .typeAppending(let text): return text.contains("\n") ? .keys : nil
+        case .edit(let edit): return edit.text.contains("\n") ? .keys : nil
         case .url(let address): return address.lowercased().hasPrefix("javascript:") ? .keys : nil
         default: return nil
         }

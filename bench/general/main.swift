@@ -47,6 +47,17 @@ func translateRecording() throws {
 /// Receives the same focused-control observations used by the foreground driver.
 /// This request is local, independent of the model and of the task grader.
 func checkField(_ probe: Object) throws -> Object {
+    if let args = probe["edit"] as? Object {
+        let selection = (probe["start"] as? Int).flatMap { start in (probe["length"] as? Int).map { NSRange(location: start, length: $0) } }
+        switch TextEdit.read(args).flatMap({ $0.change(in: probe["value"] as? String ?? "", selection: selection) }) {
+        case .failure(let problem): return ["allowed": false, "note": problem.message]
+        case .success(let change):
+            return [
+                "allowed": true, "note": "Text verified: " + change.told, "start": change.range.location, "end": NSMaxRange(change.range),
+                "text": change.text, "after": change.after,
+            ]
+        }
+    }
     guard let text = probe["text"] as? String, let raw = probe["mode"] as? String,
         let mode = WriteEvidence.Mode(rawValue: raw)
     else { throw Failure("Invalid input probe") }

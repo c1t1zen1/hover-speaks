@@ -18,3 +18,6 @@ jobs:
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/compile.sh debug
       - name: Self-tests
         run: HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
+      - name: Text edits in real apps
+        if: (success() || failure()) && github.ref_name == 'hs/text'
+        run: Tests/Editing/run.sh

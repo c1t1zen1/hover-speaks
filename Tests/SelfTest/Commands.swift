@@ -109,6 +109,20 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     check(keys("go back") == ["press cmd+["] && keys("reload please") == ["press cmd+r"], "browser phrases")
     check(keys("top") == ["press cmd+up"] && keys("up") == ["press up"], "page top vs arrow up")
     check(keys("zoom") == ["press cmd+="] && keys("copy") == ["press cmd+c"], "zoom and copy")
+    // "Undo that" is about what Hover changed, not the last thing in the app. "Cancel" and "annule" alone still stop, or say no.
+    for text in ["undo", "Undo that.", "take that back", "undo the last change", "Undo what you just did please"] { check(keys(text) == ["undo"], "“\(text)”") }
+    for text in ["annule ça", "Annule cela s'il te plaît", "défais ça", "annule la dernière modification", "Annule ce que tu viens de faire"] {
+        check(keys(text) == ["undo fr"], "“\(text)”")
+    }
+    for text in ["annule", "Annuler", "cancel", "cancel that", "annule la réunion", "undo the tie", "take it"] {
+        check(keys(text) == nil, "“\(text)” undoes nothing")
+    }
+    check(LocalIntent.isStop("annule") && LocalIntent.isStop("cancel") && !LocalIntent.isStop("annule ça"), "one word stops")
+    for text in ["annule", "annule ça", "cancel that"] {
+        check(UserAsk.reads(text, to: .send, question: "Send this?") == false, "“\(text)” is a no to a question")
+    }
+    check(InstantCommand.parse("undo that")?.undoes == true && InstantCommand.parse("paste")?.undoes == false, "an undo is told from other keys")
+    if case .success(.undo(let french))? = CommandParser.parse("undo fr") { check(french, "in French") } else { check(false, "undo fr") }
     for line in ["press ctrl+tab", "press cmd+[", "press cmd+=", "press cmd+-", "press pagedown", "press ctrl+cmd+f", "press cmd+shift+z"] {
         if case .success? = CommandParser.parse(line) { check(true, line) } else { check(false, "\(line) does not parse") }
     }

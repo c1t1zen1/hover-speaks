@@ -138,6 +138,17 @@ struct ToolResult: Sendable {
         case "fill_element": return fill(id())
         case "click": return press(at(args))
         case "write": return fill(at(args))
+        case "edit_text":
+            // How the words are found is in the self-tests: here only whether the tool is called well.
+            guard let find = args["find"] as? String, !find.isEmpty, let text = args["text"] as? String,
+                let i = at(args) ?? elements.firstIndex(where: { $0.role == "field" && $0.value?.contains(find) == true }), let value = elements[i].value
+            else { return .refused("No such words in a field.") }
+            guard value.components(separatedBy: find).count == 2 else {
+                return .refused("“\(find)” is there \(value.components(separatedBy: find).count - 1) times.")
+            }
+            let side = args["insert"] as? String
+            elements[i].value = value.replacingOccurrences(of: find, with: side == "before" ? text + " " + find : side == "after" ? find + " " + text : text)
+            return .value("✓ Text verified.")
         case "scroll":
             let n = (args["amount"] as? NSNumber)?.intValue ?? 5
             top = max(0, min(max(0, elements.count - Self.shown), top + (args["direction"] as? String == "up" ? -n * 2 : n * 2)))

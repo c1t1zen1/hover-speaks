@@ -11,6 +11,8 @@ extension FieldText {
         let submit: Bool
         /// The field Hover last clicked, when Holo calls this one by the same name.
         var clicked: AXUIElement?
+        /// Where the cursor was before this write's own click.
+        var caret: NSRange?
     }
 
     @MainActor struct BoundEdit {
@@ -18,13 +20,15 @@ extension FieldText {
         let pid: pid_t
         let window: AXUIElement?
         let evidence: WriteEvidence
+        /// What the field held.
+        let before: String?
         let mode: WriteEvidence.Mode
         let text: String
         let alreadySet: Bool
         let lineBreak: LineBreak
 
         static func prepare(_ command: Command, intent: Intent) throws -> Self? {
-            let text: String
+            var text: String
             let requested: WriteEvidence.Mode
             switch command {
             case .type(let s):
@@ -74,23 +78,17 @@ extension FieldText {
                 throw InputError(refusal)
             }
             let single = role != "AXTextArea"
+            // All that a field of one line holds: an address with a space at its end is refused.
+            if single, requested == .insert { text = text.trimmingCharacters(in: .whitespaces) }
             if single && text.contains(where: \.isNewline) {
                 throw InputError("A line break could submit this single-line field. Choose a multiline editor.")
             }
             let mode: WriteEvidence.Mode = single && requested == .insert ? .replace : requested
             let before = AXRead.attr(ref, kAXValueAttribute) as? String
-            var selection: NSRange?
-            if mode == .insert, let raw = AXRead.attr(ref, kAXSelectedTextRangeAttribute),
-                CFGetTypeID(raw) == AXValueGetTypeID()
-            {
-                var range = CFRange()
-                if AXValueGetValue(raw as! AXValue, .cfRange, &range) {
-                    selection = NSRange(location: range.location, length: range.length)
-                }
-            }
+            let selection = mode == .insert ? FieldText.selection(in: ref) : nil
             let evidence = WriteEvidence(before: before, text: text, mode: mode, selection: selection)
             return Self(
-                ref: ref, pid: pid, window: AXRead.node(ref, kAXWindowAttribute), evidence: evidence,
+                ref: ref, pid: pid, window: AXRead.node(ref, kAXWindowAttribute), evidence: evidence, before: before,
                 mode: mode, text: text, alreadySet: mode == .replace && before == text,
                 lineBreak: text.contains(where: \.isNewline)
                     ? .kind(of: ref, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) : .full)

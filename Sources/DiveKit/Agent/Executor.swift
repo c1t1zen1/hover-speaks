@@ -121,7 +121,7 @@ public enum InkEvent: Sendable {
     public func noteUser(_ activity: UserActivity) {
         if activity == .button { userTouched = true }
         if activity != .pointer { userActs &+= 1 }
-        if activity != .pointer { pageClick = nil }
+        if activity != .pointer { pageClick = nil; caret = .init() }
         if activity != .pointer { clipboard.userActed() }
         let now = ProcessInfo.processInfo.systemUptime
         switch activity {
@@ -136,7 +136,7 @@ public enum InkEvent: Sendable {
         switch command {
         case .click, .drag: clicks = true; keys = false
         case .hold(let what): clicks = Command.Button(rawValue: what) != nil; keys = !clicks
-        case .type, .typeReplacing, .typeAppending, .press, .url: clicks = false; keys = true
+        case .type, .typeReplacing, .typeAppending, .edit, .undo, .press, .url: clicks = false; keys = true
         default: clicks = false; keys = false
         }
         var until = max(lastButton + quiet.button, voiceHoldUntil)
@@ -170,6 +170,8 @@ public enum InkEvent: Sendable {
         }
     }
 
+    /// Whether the picture around a point is still the one Holo saw. Nil when there is no live picture.
+    var looksSame: ((Frame, _ x: Double, _ y: Double) -> Bool?)?
     /// Why a line of a script must not run. An agent step has its own checks.
     var refusal: ((String) async -> String?)?
     /// Where the sound plays now. A self-test sets its own.
@@ -181,6 +183,9 @@ public enum InkEvent: Sendable {
         await run(lines, on: frame, step: step, witness: nil)
     }
 
+    /// What Hover changed last, for "undo that".
+    let undo = ChangeKeeper()
+
     func run(
         _ lines: [String], on frame: Frame, step: Int, witness: ClickWitness?,
         edit: FieldText.Intent? = nil
@@ -190,7 +195,7 @@ public enum InkEvent: Sendable {
         let chosen = step == 0 ? .max : pause.count
         /// Whether the text of this write is still in its field, for the Return that follows.
         var holds: (() -> Bool)?
-        var skipping = false
+        var skipping = false, clicked = false
         func skipRest() {
             skipping = true
             if input.holdsAnything { input.releaseAll() }
@@ -221,6 +226,9 @@ public enum InkEvent: Sendable {
                     try Task.checkCancellation()
                     if let reached = InputDriver.reached { reached(line); throw InputError("a self-test") }
                     let note: String?
+                    var made = Made.unread
+                    if let edit, clicked, case .type = command { try await FieldText.settleCaret(from: edit.caret) }
+                    if clicked, background == nil, case .edit = command { try await FieldText.awaitFocus(at: input.pointer) }
                     if let edit,
                         let page = try await PageEdit.prepare(
                             command, intent: edit, click: pageClick, log: { [log] in log?.event("pageFocus", $0.merging(["step": step]) { a, _ in a }) })
@@ -231,6 +239,7 @@ public enum InkEvent: Sendable {
                     } else if let edit, let date = try await DateField.prepare(command, intent: edit) {
                         let (status, held) = try await apply(date, batch: &batch)
                         batch.fieldStatus = status
+                        made = .date
                         guard status == .matched || (status == .unavailable && !edit.submit) else { throw InputError(status.rawValue + " " + held) }
                         holds = { date.readback() == .matched }
                         note = status.rawValue + " " + held
@@ -239,7 +248,11 @@ public enum InkEvent: Sendable {
                         let status = try await apply(target, batch: &batch)
                         batch.fieldStatus = status
                         guard status == .matched || (status == .unavailable && !edit.submit) else {
+                            if batch.touchedDesktop { undo.note(.keys) }
                             throw InputError(status.rawValue)
+                        }
+                        if status == .matched, let before = target.before, let after = target.evidence.expected {
+                            made = TextEdit.Change.between(before, after).map { .words($0, target.ref) } ?? .nothing
                         }
                         note = status.rawValue
                     } else {
@@ -253,7 +266,10 @@ public enum InkEvent: Sendable {
                     }
                     batch.results.append(.init(line: line, ok: true, note: note))
                     if command.touchesDesktop { batch.touchedDesktop = true }
+                    noteChange(command, made)
                     trackPage(command, witness: witness)
+                    trackCaret(command)
+                    if case .click = command { clicked = true }
                     remember(line)
                 } catch {
                     batch.results.append(.init(line: line, ok: false, note: "\(error)")); skipRest()
@@ -313,6 +329,128 @@ public enum InkEvent: Sendable {
         return try await date.settledStatus()
     }
 
+    /// `edit_text`: the words are selected, replaced, and the text is read back. Nothing is replaced unless the right words are selected.
+    private func change(_ edit: TextEdit, batch: inout BatchResult) async throws -> String {
+        let part = try FieldText.PartEdit.prepare(edit), started = ProcessInfo.processInfo.systemUptime
+        let (outcome, typed) = try await apply(part, keys: true, batch: &batch)
+        batch.fieldStatus = outcome == .done ? .matched : outcome == .unread ? .unavailable : .mismatch
+        log?.event(
+            typed ? "editTyped" : "editReplaced",
+            metrics: .init(ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000), ok: outcome == .done, matched: outcome != .other))
+        switch outcome {
+        case .done:
+            undo.edited(part.change, in: part.ref)
+            return "Text verified: " + part.change.told
+        case .unread:
+            undo.note(.keys)
+            return WriteEvidence.Status.unavailable.rawValue
+        case .untouched: throw InputError("The app ignored the change: the text is as it was. " + TextEdit.byHand)
+        case .other:
+            undo.note(.keys)
+            throw InputError(WriteEvidence.Status.mismatch.rawValue)
+        }
+    }
+
+    /// `keys`: they may select and type when Accessibility cannot. Not in a field that does not have them.
+    private func apply(
+        _ part: FieldText.PartEdit, keys: Bool, batch: inout BatchResult
+    ) async throws -> (outcome: FieldText.PartEdit.Outcome, typed: Bool) {
+        func validate() throws {
+            try Task.checkCancellation()
+            guard !userInterrupted, !heldForVoice, !keys || part.isCurrent() else { throw InputError(WriteEvidence.Status.changedTarget.rawValue) }
+        }
+        try validate()
+        var selected = try await part.select()
+        if !selected, keys { selected = try await part.select(with: input, checking: validate) }
+        try validate()
+        guard selected else {
+            part.restoreSelection()
+            throw InputError(FieldText.PartEdit.unselected)
+        }
+        batch.touchedDesktop = true
+        if part.replace() {
+            let outcome = try await part.readback()
+            if outcome != .untouched { return (outcome, false) }
+        }
+        // The app selects the words but does not replace them: they are typed over, if they still are what is selected.
+        guard keys, part.isSelected else { return (.untouched, false) }
+        try validate()
+        if part.change.text.isEmpty {
+            try await input.press(["delete"])
+        } else {
+            try await input.type(part.change.text, lineBreak: part.lineBreak, checking: validate)
+        }
+        return (try await part.readback(), true)
+    }
+
+    /// "Undo that" (UndoRule). What was done, or why not, for the user.
+    private func undoLast(french: Bool, batch: inout BatchResult) async throws -> String {
+        guard let last = undo.last else { return UndoRule.told(.nothing, app: nil, french: french) }
+        userInterrupted = false
+        var rule = UndoRule(change: last.change, holds: undo.holds, inFront: undo.inFront, typedSince: undo.typedSince)
+        log?.event("undo", metrics: .init(ok: rule.plan == .restore || rule.plan == .press, matched: rule.holds))
+        if rule.plan == .restore, let words = last.words {
+            let back = words.edit.reversed
+            let part = FieldText.PartEdit(back, in: words.field, pid: last.pid ?? 0, app: last.bundleID, selection: FieldText.selection(in: words.field))
+            if rule.inFront, !part.isCurrent() {
+                _ = AXUIElementSetAttributeValue(words.field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let outcome = try? await apply(part, keys: part.isCurrent(), batch: &batch).outcome
+            try Task.checkCancellation()
+            if outcome == .done {
+                undo.forget()
+                return UndoRule.restored(old: back.text, new: back.old, app: last.app, french: french)
+            }
+            // Only a text that is still whole is left to ⌘Z.
+            guard undo.holds else {
+                undo.forget()
+                return french
+                    ? "J’ai essayé de remettre le texte, mais il a changé autrement. Regardez-le."
+                    : "I tried to put the text back, but it now reads differently. Check it."
+            }
+            rule.holds = false
+        }
+        guard rule.plan == .press else {
+            if case .refuse(let why) = rule.plan { return UndoRule.told(why, app: last.app, french: french) }
+            return UndoRule.told(.other, app: last.app, french: french)
+        }
+        try Task.checkCancellation()
+        batch.touchedDesktop = true
+        try await input.press(["cmd", "z"])
+        undo.forget()
+        return UndoRule.pressed(app: last.app, french: french)
+    }
+
+    /// What typing did: `date`, in a page's own date field, which knows no ⌘Z.
+    private enum Made { case nothing, unread, date, words(TextEdit.Change, AXUIElement) }
+
+    /// Keeps what a command changed for "undo that".
+    private func noteChange(_ command: Command, _ made: Made) {
+        if let background {
+            if command.touchesDesktop { undo.note(.background, background: background) }
+            return
+        }
+        switch command {
+        case .type, .typeReplacing, .typeAppending:
+            switch made {
+            case .nothing: break
+            case .unread: undo.note(.keys)
+            case .date: undo.note(.other)
+            case .words(let edit, let field): undo.edited(edit, in: field)
+            }
+        case .press(let keys, _):
+            switch UndoRule.reads(keys) {
+            case .edits: undo.note(.keys)
+            case .acts: undo.note(.other)
+            case .looks: break
+            }
+        case .drag: undo.note(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" ? .keys : .other)
+        case .click, .hold, .open, .url: undo.note(.other)
+        default: break
+        }
+    }
+
     /// Text for a page that cannot be read back (PageEdit).
     private func apply(_ page: PageEdit, batch: inout BatchResult) async throws {
         func validate() throws {
@@ -355,6 +493,25 @@ public enum InkEvent: Sendable {
         }
     }
 
+    /// What Hover's last actions did to the cursor of the text in front.
+    private(set) var caret = CaretAim.Trace()
+    /// A write that names this point left out its click.
+    func aimed(at point: CGPoint) { caret.aim = point }
+    private func trackCaret(_ command: Command) {
+        guard background == nil else { caret = .init(); return }
+        switch command {
+        case .click(_, _, .left, let count, let holding): caret = .init(aim: input.pointer, selects: count > 1 || !holding.isEmpty)
+        case .type, .typeReplacing, .typeAppending: caret.selects = false
+        case .edit, .undo: caret = .init()
+        case .press(let keys, _):
+            let extends = keys.contains("shift") && ["left", "right", "up", "down", "home", "end"].contains(keys.last ?? "")
+            caret = .init(selects: extends || Set(keys) == ["cmd", "a"])
+        case .drag: caret = .init(selects: true)
+        case .click, .hold, .open, .url, .display: caret = .init()
+        default: break
+        }
+    }
+
     /// The key between the lines of `text` in the field that has the focus.
     private func lineBreak(in text: String) -> LineBreak {
         guard text.contains(where: \.isNewline) else { return .full }
@@ -393,7 +550,7 @@ public enum InkEvent: Sendable {
     public func reset() {
         confirmed.removeAll(); focus = nil; userInterrupted = false; openedTab = false; background = nil; backgroundField = nil; backgroundList = nil
         refusal = nil
-        pageClick = nil; lastUnread = nil
+        pageClick = nil; lastUnread = nil; caret = .init()
         clipboard.reset(); mayPaste = false; confirmedPaste = nil
         input.releaseAll()
         onInk?(.clear(id: nil))
@@ -477,7 +634,8 @@ public enum InkEvent: Sendable {
                 clipboard.willClick()
                 if let witness {
                     try await input.checkedClick(p, button: button, count: count, holding: holding) { actual in
-                        try await witness.validate(at: actual)
+                        try await witness.validate(
+                            at: actual, looksSame: { self.looksSame?(frame, x, y) }, told: { self.log?.event($0.event, metrics: $1) })
                         guard !self.userInterrupted, !self.heldForVoice else { throw InputError("Interrupted during target validation.") }
                     }
                 } else {
@@ -526,6 +684,10 @@ public enum InkEvent: Sendable {
             await FieldText.caretToEnd(input: input)
             try await input.type(text, lineBreak: lineBreak(in: text))
             return Self.fieldReport(nil)
+        case .edit(let edit): return try await change(edit, batch: &batch)
+        case .undo(let french):
+            batch.finished = try await undoLast(french: french, batch: &batch)
+            return batch.finished
         case .press(let keys, let count):
             if Clipboard.isPaste(keys, held: input.heldNames) { try await allowPaste() }
             let before = clipboard.count

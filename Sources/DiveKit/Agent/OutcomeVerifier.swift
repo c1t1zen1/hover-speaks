@@ -90,12 +90,12 @@ enum OutcomeVerifier {
             if irreversible || step.risky != nil {
                 before = frame
                 formOnly = false
-            } else if tool == "write" {
+            } else if HoloTools.writes(tool) {
                 guard !FinalAction.searches(args) else { return }
                 before = frame
                 // A name, a city or a date goes into a form. A longer text is a result the user asked for.
                 let text = args["text"] as? String ?? ""
-                if text.count > 60 || text.contains("\n") { formOnly = false }
+                if text.count > 60 || text.contains("\n") || tool != "write" { formOnly = false }
             } else if step.lines.contains(where: {
                 ["press cmd+s", "press cmd+x", "press cmd+v", "press cmd+return", "press ctrl+return"].contains($0)
             }) {

@@ -124,6 +124,7 @@ enum SendRule {
         /// After each action that reached the screen.
         mutating func record(_ tool: String, args: [String: Any]) {
             if tool == "write" { field = args["element"] as? String ?? "" }
+            if tool == "edit_text", let named = args["element"] as? String, !named.isEmpty { field = named }
             if ["click", "double_click"].contains(tool) { field = "" }
         }
 

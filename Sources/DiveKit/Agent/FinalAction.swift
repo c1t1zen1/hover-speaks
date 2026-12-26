@@ -23,6 +23,7 @@ struct FinalAction: Sendable {
     /// it counts where a message is written and where the field is unknown. In a date, a guest or a title it only ends the entry.
     mutating func record(_ tool: String, args: [String: Any], lines: [String], judged: Bool, irreversible: Bool, risky: Bool) {
         if tool == "write" { field = args["element"] as? String ?? "" }
+        if tool == "edit_text", let named = args["element"] as? String, !named.isEmpty { field = named }
         if ["click", "double_click"].contains(tool) { field = "" }
         let returns = lines.contains("press return") && Self.sends(field)
         guard

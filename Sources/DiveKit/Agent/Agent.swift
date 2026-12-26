@@ -231,6 +231,10 @@ import ImageIO
         executor.onConfirm = { [guardrail] text, point in
             await guardrail.asks.ask(.init(text: text, detail: "", point: point, french: false, effect: nil)) == .yes
         }
+        executor.looksSame = { [weak self] seen, x, y in
+            guard let s = self?.screen, s.running, s.displayID == seen.displayID, let now = s.frame() else { return nil }
+            return !ClickGuard.moved(seen: seen, now: now, x: x, y: y)
+        }
         lastOtherApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -1218,8 +1222,9 @@ import ImageIO
         let backgroundOrder = BackgroundRequest(text) != nil
         if backgroundOrder { abortSpeculation() }
         let recentCommand = lastInstantAt.map { now - $0 < 30 } ?? false
+        // While a task runs, "undo that" is about what it is doing: Holo hears it.
         if !backgroundOrder, backgroundTurn == nil,
-            let command = instantCommand(text, lenient: recentCommand)
+            let command = instantCommand(text, lenient: recentCommand), !(command.undoes && hasTask)
         {
             abortSpeculation()
             turnEnd = now
@@ -1394,6 +1399,7 @@ import ImageIO
     /// for Holo, which asks first.
     private func instant(_ command: InstantCommand.Match, text: String, gen: Int) {
         lastInstant = command
+        executor.undo.newRequest()
         inputRevision &+= 1
         lastInstantAt = ProcessInfo.processInfo.systemUptime
         if !busy { takenWords = text }
@@ -1415,12 +1421,26 @@ import ImageIO
             }
             guard self.isCurrent(gen) else { return }
             self.executor.mayPaste = true  // "paste": the user's own words. A task's next step sets it again.
-            _ = await self.executor.run(command.lines, on: frame, step: 0)
+            let batch = await self.executor.run(command.lines, on: frame, step: 0)
+            self.noteFinal(batch)
             self.executor.mayPaste = false
             self.recordLatency(from: start)
             self.takenWords = nil
+            if command.undoes, self.isCurrent(gen) {
+                let told = self.undone(command, batch, text)
+                self.emit(gen, .said(told))
+                self.speak((told, command.french))
+                self.emit(gen, .finished(told))
+            }
             if self.voiceActive, !self.busy { self.emit(gen, .listening) }
         }
+    }
+    /// What "undo that" did, for the user. Holo's next step must know it too.
+    private func undone(_ command: InstantCommand.Match, _ batch: BatchResult, _ request: String) -> String {
+        let told = batch.finished ?? UndoRule.failed(french: command.french)
+        messages.append(.user("The user says: \(request)"))
+        messages.append(.assistant(told))
+        return told
     }
     private var speculations = 0
 
@@ -1793,6 +1813,8 @@ import ImageIO
     /// A click's target, as checked before it runs.
     private struct ClickCheck {
         var lines: [String]
+        /// Where the cursor of the text was, when this click moves it.
+        var caret: NSRange?
         var target: (x: Double, y: Double, point: String, element: String)?
         var witness: ClickWitness?
         var resolution: AXTarget.Resolution?
@@ -1814,6 +1836,7 @@ import ImageIO
         stream: (([Message]) -> AsyncThrowingStream<HoloClient.Event, Error>)? = nil
     ) async -> Outcome {
         guard let client else { return .failed(HoloClient.HoloError.noKey.localizedDescription) }
+        executor.undo.newRequest()
 
         // Instant command (typed "left left"): no screenshot, no model.
         if gate == nil, backgroundTurn == nil, let command = instantCommand(request), await !couldOrder(command, gen: gen) {
@@ -1823,7 +1846,9 @@ import ImageIO
             if await held(command, request: request, frame: frame, gen: gen) != nil { return isCurrent(gen) ? .answered("Not done.") : .aborted }
             executor.mayPaste = true  // the command is the user's own words
             let batch = await executor.run(command.lines, on: frame, step: 0)
+            noteFinal(batch)
             recordLatency(from: start)
+            if command.undoes { replyPolicy.showAnswer(); return .answered(undone(command, batch, request)) }
             return batch.failed ? .failed(batch.report) : .answered(command.caption)
         }
         // Local intent: no model call.
@@ -2141,7 +2166,9 @@ import ImageIO
 
             // An app or a page may have opened on another display: follow the focused window.
             if executor.background == nil,
-                turn.calls.contains(where: { ["open_app", "go_to_url", "click", "double_click", "hotkey", "press_keys", "write"].contains($0.name) })
+                turn.calls.contains(where: {
+                    ["open_app", "go_to_url", "click", "double_click", "hotkey", "press_keys", "write", "edit_text"].contains($0.name)
+                })
             {
                 let now = Displays.working()
                 if now != observed, Displays.all().count > 1 {
@@ -2305,7 +2332,7 @@ import ImageIO
         _ call: HoloClient.ToolCall, _ lines: [String], _ labels: [String?], _ control: ControlIdentity?, _ c: StepContext, _ run: TaskRun
     ) async -> ((inout StepTurn) -> CallResult)? {
         let title = HumanCheck.asksForTitle(run.request)
-        let ticks = HumanCheck.ticks(lines), writes = call.name == "write"
+        let ticks = HumanCheck.ticks(lines), writes = HoloTools.writes(call.name)
         // A write has no click when its field is already being edited.
         let point =
             lines.lazy.compactMap { Self.clickPoint($0, frame: c.frame) }.first.flatMap(c.frame.grid).map { (Double($0.x), Double($0.y)) }
@@ -2513,6 +2540,13 @@ import ImageIO
         turn.failed = true
         turn.needsFreshFrame = true
         return .next
+    }
+
+    /// What the user agreed to is done: "undo that" cannot take it back.
+    private func noteFinal(_ batch: BatchResult, buys: Bool = false) {
+        defer { guardrail.passed = nil }
+        guard batch.touchedDesktop else { return }
+        if buys { executor.undo.note(.final(.buy)) } else if let passed = guardrail.passed { executor.undo.note(.final(passed.undone)) }
     }
 
     /// Why the lines of an instant command or of a script must not run: they have an effect, and the user has not said yes.
@@ -2787,7 +2821,8 @@ import ImageIO
             if (backgroundApp != nil && ["open_app", "go_to_url"].contains(call.name))
                 || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name)))
                 || [
-                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
+                    "edit_text", "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display",
+                    Watch.name,
                     Reflex.name,
                     Reflex.again,
                 ].contains(call.name)
@@ -3505,6 +3540,7 @@ import ImageIO
             if changes { screen?.markAction(); turn.touched = true; changed = true; run.changed = true }
             let text = try await work.run(query, target)
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
+            if changes { executor.undo.note(call.name == "trash_files" ? .final(.delete) : .other) }
             log?.event(work.name, metrics: .init(step: step, ok: true), debug: ["tool": call.name])
             run.readings.append(text)
             turn.outputs.append(text)
@@ -3600,15 +3636,17 @@ import ImageIO
         restartable = false; turn.ran = true
         if let caption = translated.caption { emit(gen, .caption(caption)) }
         var lines = translated.lines
-        // Writing into the text being edited right there (after a double-click and cmd+a): the write's own
-        // click would move the caret and drop the selection, so the new text was added, not swapped in.
-        if executor.background == nil, call.name == "write", lines.first?.hasPrefix("click ") == true,
-            let wx = (call.args["x"] as? Double) ?? (call.args["x"] as? Int).map(Double.init),
-            let wy = (call.args["y"] as? Double) ?? (call.args["y"] as? Int).map(Double.init),
-            FieldText.editing(at: frame.point(wx, wy))
+        // The text there already has the cursor: the click goes only where it is needed (CaretAim).
+        var caretBefore: NSRange?
+        if executor.background == nil, HoloTools.writes(call.name), let first = lines.first, let point = Self.clickPoint(first, frame: frame),
+            var caret = caretAim(point, lines.contains { l in ["replacetext ", "appendtext ", "edittext "].contains(where: l.hasPrefix) })
         {
-            lines.removeFirst()
-            log?.event("writeInPlace", metrics: .init(step: step))
+            caret.trace = executor.caret
+            caret.asked = CaretAim.atCursor((request.components(separatedBy: "\n(Before this").first ?? request) + steerLog)
+            let verdict = caret.verdict(at: point)
+            if !verdict.clicks { lines.removeFirst(); executor.aimed(at: point) }
+            caretBefore = caret.selection
+            log?.event(verdict.clicks ? "writeMovesCaret" : "writeInPlace", metrics: .init(step: step), debug: ["why": verdict.rawValue])
         }
         if executor.background == nil, call.name == "click", HoloTools.heldKeys(call.args) == nil,
             let app = Self.dockApp(call.args["element"] as? String ?? ""),
@@ -3626,7 +3664,7 @@ import ImageIO
         }
         // Use the rounded point actually sent to the executor, including click-to-write.
         let revisionBeforeClick = inputRevision
-        var click = ClickCheck(lines: lines)
+        var click = ClickCheck(lines: lines, caret: caretBefore)
         ordering = false
         if let result = await checkClick(call, &click, checkCondition: checkCondition, c, &run, &turn) { return result }
         lines = click.lines
@@ -3695,7 +3733,7 @@ import ImageIO
             return .next
         }
         if settings.taskEvidence, executor.background == nil, !turn.touched,
-            ["click", "right_click", "double_click", "write", "hotkey", "press_keys", "drag_and_drop", "zoom"].contains(call.name),
+            ["click", "right_click", "double_click", "write", "edit_text", "hotkey", "press_keys", "drag_and_drop", "zoom"].contains(call.name),
             c.frontAtLook != observationPID
         {
             turn.outputs.append("Not executed. The active application changed. Inspect the new screen.")
@@ -3713,9 +3751,13 @@ import ImageIO
             return .next
         }
         click.lines = lines
+        guardrail.passed = nil
         if let result = await guarded(call, click, c, run, &turn) { return result }
         return await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
     }
+
+    /// The text at a point that already has the cursor (FieldText.aim). A self-test sets it.
+    var caretAim: @MainActor (CGPoint, Bool) -> CaretAim? = { FieldText.aim(at: $0, wholeField: $1) }
 
     /// Before a click: the native control under the point (bound, corrected or refused), the screen still as Holo
     /// saw it at the target, and the judge for a risky one while the pointer travels. Nil: the click can go.
@@ -3772,9 +3814,10 @@ import ImageIO
                     await ClickGuard.words { ClickGuard.text(at: target.x, target.y, in: seen) ?? "" }
                 }
             }
+            if native.slow { log?.event("controlSlowToName", metrics: .init(step: step, ok: !native.blocked)) }
             if native.blocked {
                 log?.event("controlMismatch", metrics: .init(step: step))
-                turn.outputs.append("Target unavailable, ambiguous or changed. Inspect a fresh image.")
+                turn.outputs.append(native.slow ? ControlSight.unchecked : "Target unavailable, ambiguous or changed. Inspect a fresh image.")
                 turn.failed = true
                 turn.needsFreshFrame = true
                 return .next
@@ -3784,12 +3827,14 @@ import ImageIO
                     settings.taskEvidence && executor.background == nil
                     ? AXTarget.textRoles.contains(control.role) : control.isField
                 let isList = executor.background != nil && control.role == "AXPopUpButton"
-                if control.secure || !control.enabled || (call.name == "write" && !isField && !isList) {
+                if control.secure || !control.enabled || (HoloTools.writes(call.name) && !isField && !isList) {
                     turn.outputs.append("Blocked: the current control is secure, unavailable or not an editable field. Inspect the new screen.")
                     turn.failed = true
                     turn.needsFreshFrame = true
                     return .next
                 }
+                // The text that follows checks its field again (FieldText.BoundEdit).
+                if HoloTools.writes(call.name) { click.witness?.strict = false }
                 log?.event("controlBound", metrics: .init(step: step), debug: ["role": control.role])
             }
         }
@@ -3906,6 +3951,9 @@ import ImageIO
             log?.event("judgeSkipped", metrics: .init(step: step, readMs: travelMs), debug: ["words": words ?? ""])
         }
         click.asksFirst = matters && RiskJudge.asksFirst(click.verdict)
+        click.witness?.strict = ControlSight.needsIdentity(
+            risky: orders || click.pastes || labels.contains { $0.map(HoloTools.isRisky) == true || Reservation.books($0) }, mayMatter: matters,
+            judgedHarmless: click.judged && !click.irreversible && !click.asksFirst)
         return nil
     }
 
@@ -4123,7 +4171,7 @@ import ImageIO
                 pid: c.frontAtLook, description: element,
                 point: editPoint,
                 witness: click.witness, submit: call.args["submit"] as? Bool == true,
-                clicked: run.clickedField.flatMap { WriteEvidence.sameField($0.name, element) ? $0.ref : nil }) : nil
+                clicked: run.clickedField.flatMap { WriteEvidence.sameField($0.name, element) ? $0.ref : nil }, caret: click.caret) : nil
         // A box that Accessibility finds under the pointer is read back below.
         if checkInput, call.name == "click", click.witness?.identity.isToggle != true, Toggles.isNamed(element), let point = editPoint {
             turn.toggles = await Task.detached(priority: .userInitiated) { [pid = c.frontAtLook] in
@@ -4132,6 +4180,7 @@ import ImageIO
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
         }
         let batch = await executor.run(lines, on: frame, step: step, witness: click.witness, edit: edit)
+        noteFinal(batch, buys: ordering)
         if ["click", "double_click"].contains(call.name), batch.touchedDesktop {
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
         }
@@ -4189,7 +4238,7 @@ import ImageIO
         if !batch.failed, let r = click.resolution, let el = r.element {
             if r.kind == .snapped {
                 report += "\nYour point was on \(r.under?.description ?? "something else"); Hover clicked \(el), the control you named."
-            } else if (r.kind == .confirmed || r.kind == .mismatch), executor.background == nil {
+            } else if [.confirmed, .named, .mismatch].contains(r.kind), executor.background == nil {
                 report += "\nclicked \(el)"
             }
         }
@@ -4741,7 +4790,8 @@ import ImageIO
 
     /// Keys that would go to whatever is in front, without a click on something visible first.
     nonisolated static func typesBlind(_ tool: String, lines: [String]) -> Bool {
-        ["write", "hotkey", "press", "key", "press_keys"].contains(tool) && !(lines.first { !$0.hasPrefix("confirm ") }?.hasPrefix("click ") ?? false)
+        ["write", "edit_text", "hotkey", "press", "key", "press_keys"].contains(tool)
+            && !(lines.first { !$0.hasPrefix("confirm ") }?.hasPrefix("click ") ?? false)
     }
 
     nonisolated static let slowModel = "H’s server is slow to answer…"

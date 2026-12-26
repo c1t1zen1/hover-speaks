@@ -204,6 +204,8 @@ extension Executor {
             guard let x, let y else { throw InputError("In the background, a click needs a point.") }
             let p = frame.point(x, y)
             focus = (x, y)
+            // There is no live picture of a background window to go by: a busy app gets time to answer, no more.
+            if let witness, await witness.sight(at: p, pid: target.pid).sight == .slow { throw InputError(ControlSight.unchecked) }
             let element = AXTarget.element(at: p, pid: target.pid)
             if let witness {
                 guard let element, CFEqual(element.ref, witness.ref), witness.identity.pid == target.pid,

@@ -27,6 +27,10 @@ public enum Command: Equatable, Sendable {
     case typeReplacing(String)
     /// Type at the end of the focused field's text.
     case typeAppending(String)
+    /// Change a part of the focused field's text.
+    case edit(TextEdit)
+    /// Takes back Hover's last change ("undo that"), and says what was done in French or in English.
+    case undo(french: Bool)
     case press(keys: [String], count: Int)
     /// Holds a key/modifier, or a mouse button (`left`/`right`/`middle`).
     case hold(String)
@@ -61,6 +65,8 @@ public enum Command: Equatable, Sendable {
         case .type: "type"
         case .typeReplacing: "replacetext"
         case .typeAppending: "appendtext"
+        case .edit: "edittext"
+        case .undo: "undo"
         case .press: "press"
         case .hold: "hold"
         case .release: "release"
@@ -153,6 +159,12 @@ public enum CommandParser {
 
         func fail(_ m: String) -> Result<Command, CommandError> { .failure(CommandError(m)) }
         let words = rest.split(separator: " ").map(String.init)
+        /// Text as it was given: a space at one of its ends keeps two words apart when it goes into the middle of a text.
+        var spaced: String {
+            var text = Substring(line).dropFirst(name.count)
+            if text.first == ":" { text = text.dropFirst() }
+            return text.dropFirst(text.first == " " ? 1 : 0) + String(raw.reversed().prefix { $0 == " " })
+        }
 
         switch name {
         case "open":
@@ -223,12 +235,18 @@ public enum CommandParser {
 
         case "type", "text":
             guard !rest.isEmpty else { return fail("Use type TEXT.") }
-            return .success(.type(unescape(rest)))
+            return .success(.type(unescape(spaced)))
         case "replacetext":
             return .success(.typeReplacing(unescape(rest)))
         case "appendtext":
             guard !rest.isEmpty else { return fail("Use appendtext TEXT.") }
-            return .success(.typeAppending(unescape(rest)))
+            return .success(.typeAppending(unescape(spaced)))
+
+        case "edittext":
+            guard let edit = TextEdit(json: rest) else { return fail("Use edittext with a JSON object: find or part, insert, text.") }
+            return .success(.edit(edit))
+        case "undo":
+            return words.isEmpty || words == ["fr"] ? .success(.undo(french: !words.isEmpty)) : .success(.ignored(line))
 
         case "press", "key", "hotkey":
             guard let combo = words.first, words.count <= 2 else { return fail("Use press KEYS [N], e.g. press cmd+l.") }
