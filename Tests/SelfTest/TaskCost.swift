@@ -39,10 +39,10 @@ func taskCostChecks() {
     check(TaskCost().amount(french: false) == nil && TaskCost().line(seconds: 3, steps: 0, french: false) == "3 s", "no call, no amount")
 
     for host in ["localhost", "mybox.local", "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.1", "192.168.1.4", "169.254.1.1", "[::1]", "[fd00::1]"] {
-        check(TaskCost.isPrivate(URL(string: "http://\(host):8000/v1")!), "\(host) is private")
+        check(ServerAddress.isNear(URL(string: "http://\(host):8000/v1")!), "\(host) is private")
     }
     for host in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "example.com", "10.example.com", "fd-models.example.com"] {
-        check(!TaskCost.isPrivate(URL(string: "https://\(host)/v1")!), "\(host) is not private")
+        check(!ServerAddress.isNear(URL(string: "https://\(host)/v1")!), "\(host) is not private")
     }
 
     let prices: [String: Any] = ["m": "1,0.1,2", "n": [1, 2], "bad": "a,b", "holo4-27b": "0,0,0"]

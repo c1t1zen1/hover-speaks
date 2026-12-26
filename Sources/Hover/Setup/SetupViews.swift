@@ -229,7 +229,9 @@ struct TermsPage: View {
         ),
         (
             "laptopcomputer", "On your Mac",
-            "Keys and logs stay here. Logs never include your words or screenshots. Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings."
+            "Keys and logs stay here. Logs never include your words or screenshots."
+                + (Updater.available
+                    ? " Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings." : "")
         ),
     ]
 

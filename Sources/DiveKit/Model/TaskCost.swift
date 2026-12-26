@@ -61,22 +61,10 @@ public struct TaskCost: Sendable, Equatable {
     /// The user's price first. Then: a server on this Mac or a private address is free; H's servers have H's prices.
     public static func billing(model: String, server: URL, prices: [String: Any]) -> Billing {
         if let price = userPrice(prices[model]) { return .priced(price) }
-        if isPrivate(server) { return .free }
+        if ServerAddress.isNear(server) { return .free }
         let host = server.host?.lowercased() ?? ""
         if host == "hcompany.ai" || host.hasSuffix(".hcompany.ai"), let price = hPrices[model] { return .priced(price) }
         return .unknown
-    }
-
-    /// This Mac or an address of a private network. A name that only looks local is not enough.
-    public static func isPrivate(_ url: URL) -> Bool {
-        var host = url.host?.lowercased() ?? ""
-        host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
-        if host.contains(":") { return host == "::1" || ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { host.hasPrefix($0) } }
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
-        guard parts.count == 4, !parts.contains(nil) else { return false }
-        let a = parts[0]!, b = parts[1]!
-        return a == 127 || a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168) || (a == 169 && b == 254)
     }
 
     public private(set) var calls = 0

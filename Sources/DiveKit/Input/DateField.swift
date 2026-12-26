@@ -208,7 +208,8 @@ import ApplicationServices
             guard let n = values[i], n != 0 || typed.contains(i) else { empty.append(kind.title); continue }
             held.append(kind == .half ? (n == 1 ? "AM" : "PM") : "\(kind.title) \(n)")
         }
-        return "The field has " + held.joined(separator: ", ") + "." + (empty.isEmpty ? "" : " Still to fill: " + empty.joined(separator: ", ") + ".")
+        let filled = "The field has \(held.joined(separator: ", "))."
+        return empty.isEmpty ? filled : filled + " Still to fill: \(empty.joined(separator: ", "))."
     }
 
     // MARK: on the screen

@@ -1504,7 +1504,7 @@ import ImageIO
             if command.undoes, self.isCurrent(gen) {
                 let told = self.undone(command, batch, text)
                 self.emit(gen, .said(told))
-                self.speak((told, command.french))
+                self.aloud.say(told, as: .answer, french: command.french)
                 self.emit(gen, .finished(told))
             }
             if self.voiceActive, !self.busy { self.emit(gen, .listening) }
