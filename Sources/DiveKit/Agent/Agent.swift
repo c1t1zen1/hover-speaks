@@ -830,6 +830,12 @@ import ImageIO
         }
     }
 
+    /// The user turned speech on or off. The running agent follows; off, it is silent at once.
+    public func setVoiceReplies(_ on: Bool) {
+        settings.voiceReplies = on
+        if !on { mouth.stop() }
+    }
+
     public func stop(_ reason: String?) {
         if reason != nil { wait = OrderWait(); openRequests = [] }
         generation += 1

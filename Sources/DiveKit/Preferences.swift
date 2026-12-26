@@ -162,7 +162,7 @@ public enum Preferences {
     }
 
     /// The chosen voice of each engine, per language ("en": "com.apple.voice.premium.en-US.Ava"). Not set: the best one
-    static func voice(_ engine: SpeechVoice.Engine, language: String) -> String? {
+    public static func voice(_ engine: SpeechVoice.Engine, language: String) -> String? {
         store.dictionary(forKey: "voice.\(engine.rawValue)")?[Self.family(language)] as? String
     }
     public static func setVoice(_ voice: SpeechVoice?, engine: SpeechVoice.Engine, language: String) {
