@@ -234,11 +234,20 @@ extension Agent {
     }
 }
 
+extension SpeechVoice.Engine {
+    var voices: SpeechEngine {
+        switch self {
+        case .apple: return AppleVoices.shared
+        case .local: return LocalVoices.shared
+        }
+    }
+}
+
 extension Mouth.Voices {
     /// The voices of this Mac, those the user chose.
     static var real: Self {
         .init(
-            chosen: { Preferences.voiceEngine }, engine: { $0 == .apple ? AppleVoices.shared : LocalVoices.shared },
+            chosen: { Preferences.voiceEngine }, engine: { $0.voices },
             voice: { Preferences.voice($0, language: $1) }, speed: { Preferences.speechSpeed })
     }
 }

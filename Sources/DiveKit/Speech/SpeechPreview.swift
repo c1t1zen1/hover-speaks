@@ -8,10 +8,10 @@ import Foundation
     /// Returns when the sentence is over, or was stopped. Throws `SpeechFailure` when this voice makes no sound: no other takes its place here.
     public static func play(_ voice: SpeechVoice, speed: Double) async throws {
         stop()
-        let engine: SpeechEngine = voice.engine == .apple ? AppleVoices.shared : LocalVoices.shared
         // A voice model can take a while to load: it gets time, and a second try.
         let mouth = Mouth(
-            voices: .init(chosen: { voice.engine }, engine: { _ in engine }, voice: { _, _ in voice.id }, speed: { speed }), loudspeaker: loudspeaker,
+            voices: .init(chosen: { voice.engine }, engine: { _ in voice.engine.voices }, voice: { _, _ in voice.id }, speed: { speed }),
+            loudspeaker: loudspeaker,
             echo: EchoGuard(always: { _ in false }, agrees: { _ in false }), patience: 8)
         var spoke = false, failure: String?
         mouth.onSpeaking = { spoke = spoke || $0 }
