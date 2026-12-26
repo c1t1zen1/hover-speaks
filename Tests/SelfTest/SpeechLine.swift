@@ -1,0 +1,202 @@
+import Foundation
+@testable import DiveKit
+
+// The queue of sentences: what is asked for, what plays, and when the microphone opens again.
+func speechLineChecks() {
+    /// The orders, with the sentences instead of their numbers.
+    func told(_ orders: [SpeechLine.Order], _ names: inout [Int: String]) -> [String] {
+        orders.map { order in
+            switch order {
+            case .render(let line, let other):
+                names[line.id] = line.text
+                return (other ? "other " : "ask ") + line.text
+            case .play(let id): return "play " + (names[id] ?? "?")
+            case .forget(let id): return "forget " + (names[id] ?? "?")
+            case .silence: return "silence"
+            case .speaking(let on): return on ? "close" : "open"
+            case .gaveUp(let line): return "gave up " + line.text
+            }
+        }
+    }
+    /// The number of the last try at a sentence.
+    func id(_ text: String, _ names: [Int: String]) -> Int { names.filter { $0.value == text }.keys.max() ?? -1 }
+
+    // Three sentences: the next one is asked for while the first plays, and the microphone opens once, at the end.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        check(told(line.add(["A", "B", "C"], language: "en", kind: .answer), &names) == ["ask A", "ask B"], "the first two are asked for")
+        check(!line.speaking && line.busy, "nothing is heard yet: the microphone is still open")
+        let a = id("A", names), b = id("B", names)
+        check(told(line.sounds(a), &names) == ["close", "play A"], "the first sound closes the microphone and plays at once")
+        check(told(line.sounds(b) + line.complete(b), &names).isEmpty, "the next one waits: the first may still fail")
+        check(told(line.complete(a), &names) == ["play B"], "then follows it in the player, without a gap")
+        check(told(line.played(b + 1_000), &names).isEmpty, "a number nobody knows changes nothing")
+        check(told(line.played(a), &names) == ["ask C"], "one more is asked for, the microphone stays closed")
+        check(told(line.played(b), &names).isEmpty && line.speaking, "C is late: the microphone stays closed in between")
+        let c = id("C", names)
+        check(told(line.sounds(c), &names) == ["play C"] && told(line.played(c), &names).isEmpty, "not over before all its sound has come")
+        check(told(line.complete(c) + line.played(c), &names) == ["open"] && !line.busy, "open again after the last one")
+        check(told(line.played(c) + line.sounds(a) + line.failed(b), &names).isEmpty, "late calls change nothing")
+    }
+    // Stop, then a new reply: the old sentences call back late.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["A", "B"], language: "en", kind: .answer), &names)
+        let a = id("A", names), b = id("B", names)
+        _ = line.sounds(a)
+        check(told(line.stop(), &names) == ["forget A", "forget B", "silence", "open"], "silence at once, and the microphone opens")
+        check(told(line.stop(), &names).isEmpty, "once")
+        check(told(line.add(["D"], language: "en", kind: .answer), &names) == ["ask D"], "a new reply")
+        check(told(line.played(a) + line.complete(a) + line.sounds(b) + line.failed(a), &names).isEmpty, "the calls of the old one do not touch it")
+        check(told(line.stop(), &names) == ["forget D"] && !line.speaking, "stopped before its first sound: the microphone was open all along")
+    }
+    // A voice without a sound: the other one says the same sentence, once, and keeps the reply.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["A", "B", "C"], language: "en", kind: .answer), &names)
+        let a = id("A", names), b = id("B", names)
+        check(told(line.failed(a), &names) == ["forget A", "forget B", "other A", "other B"], "the other voice takes over, the next sentence too")
+        check(told(line.sounds(a) + line.failed(a) + line.complete(b), &names).isEmpty, "the first voice comes too late")
+        let a2 = id("A", names)
+        _ = line.complete(a2)
+        check(told(line.played(a2), &names) == ["other C"], "and it keeps the word for the rest of the reply")
+        _ = line.complete(id("B", names))
+        _ = line.played(id("B", names))
+        _ = line.complete(id("C", names))
+        check(told(line.played(id("C", names)), &names) == ["open"], "until Hover is silent")
+        check(told(line.add(["D"], language: "en", kind: .answer), &names) == ["ask D"], "the next reply tries the chosen voice again")
+    }
+    // It breaks off in the middle, or the next one fails while the first plays.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["A", "B"], language: "en", kind: .answer), &names)
+        let a = id("A", names)
+        _ = line.sounds(a)
+        check(
+            told(line.failed(a), &names) == ["silence", "forget A", "forget B", "other A", "other B"],
+            "half a sentence is cut and said again: the microphone stays closed")
+        check(line.speaking, "closed")
+        let a2 = id("A", names), b2 = id("B", names)
+        check(told(line.complete(a2), &names) == ["play A"], "said by the other voice")
+        check(
+            told(line.failed(b2), &names) == ["gave up B", "forget A", "forget B", "silence", "open"], "both voices failed: silent, the text is on the screen")
+        check(!line.busy, "and nothing waits")
+    }
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["A", "B"], language: "en", kind: .answer), &names)
+        let a = id("A", names), b = id("B", names)
+        _ = line.sounds(a)
+        _ = line.complete(a)
+        check(told(line.failed(b), &names) == ["forget B", "other B"], "the sentence being heard is not cut when the next one fails")
+        check(told(line.failed(a), &names).isEmpty, "a sentence whose sound is complete cannot fail")
+    }
+    // An answer that is still being written.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        check(line.expects(more: true).isEmpty && !line.busy, "nothing to expect more of")
+        _ = told(line.add(["A"], language: "en", kind: .answer), &names)
+        _ = line.expects(more: true)
+        _ = line.complete(id("A", names))
+        check(told(line.played(id("A", names)), &names).isEmpty && line.speaking && line.busy, "the microphone waits for the rest of the answer")
+        _ = told(line.add(["B"], language: "en", kind: .answer), &names)
+        check(told(line.complete(id("B", names)), &names) == ["play B"], "which goes on without opening it")
+        _ = line.played(id("B", names))
+        check(told(line.expects(more: false), &names) == ["open"], "and opens it when nothing more comes")
+        _ = told(line.add(["C"], language: "en", kind: .answer), &names)
+        _ = line.expects(more: true)
+        _ = line.complete(id("C", names))
+        _ = line.played(id("C", names))
+        check(told(line.stop(), &names) == ["silence", "open"], "stopped while it waits for more")
+    }
+    // Words on steps.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["1"], language: "en", kind: .step), &names)
+        _ = line.complete(id("1", names))
+        check(told(line.add(["2"], language: "en", kind: .step), &names) == ["ask 2"], "a step is being said, the next one waits")
+        check(told(line.add(["3"], language: "en", kind: .step), &names) == ["forget 2", "ask 3"], "only the newest one")
+        check(told(line.add(["A"], language: "en", kind: .answer), &names) == ["forget 3", "ask A"], "an answer goes first")
+        check(told(line.add(["4"], language: "en", kind: .step), &names).isEmpty, "a step never waits behind an answer")
+        _ = line.stop()
+        _ = told(line.add(["5"], language: "en", kind: .step), &names)
+        check(told(line.dropSteps(), &names) == ["forget 5"] && !line.busy, "the user took over: the step is not told")
+    }
+    // The user talks.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = line.hold(true)
+        check(told(line.add(["A"], language: "en", kind: .answer), &names) == ["ask A"], "the sound is made ready")
+        check(told(line.complete(id("A", names)), &names).isEmpty && !line.speaking, "but Hover does not speak over the user")
+        check(told(line.hold(false), &names) == ["close", "play A"], "once they are done it does")
+        check(line.hold(true).isEmpty && line.speaking, "a sentence under way is not held")
+    }
+}
+
+// Hover's own voice in the microphone.
+func echoGuardChecks() {
+    let refusals: Set<String> = ["stop", "no", "non"], yes: Set<String> = ["yes", "oui", "send it", "ok"]
+    func key(_ s: String) -> String { EchoGuard.words(s).joined(separator: " ") }
+    func heard(_ says: [String], from: Double = 10, until: Double? = 14) -> EchoGuard {
+        var echo = EchoGuard(always: { refusals.contains(key($0)) }, agrees: { yes.contains(key($0)) })
+        for text in says { echo.says(text, at: from) }
+        if let until { echo.silent(at: until) }
+        return echo
+    }
+    let meetings = heard(["You have three meetings today.", "The first is at nine, with Paul."])
+    for (words, from, until, echo) in [
+        ("You have three meetings today", 10.2, 12.0, true), ("you have free meeting to day", 10.2, 12.0, true),  // misheard
+        ("three meetings", 12, 14.3, true), ("with Paul.", 14, 14.4, true),  // the end of it, still in the room
+        ("what about tomorrow", 12, 13.4, false), ("tell me about the first one", 13.5, 15, false),  // over Hover, in other words
+        ("three meetings today really", 13.5, 15.4, false),  // the voice went on after Hover's: the user's
+        ("the first is at nine with Paul", 15, 17, true), ("with Paul", 15, 15.6, false),  // a late speaker says it all; an answer repeats a word or two
+        ("you have three meetings today the first", 19, 21, false),  // long over
+        ("hm", 12, 12.4, true), ("stop", 12, 12.4, false), ("No!", 12, 12.4, false), ("stop", 14.1, 14.4, false), ("", 12, 13, false), ("…", 12, 13, false),
+        ("open Safari", 5, 6, false),
+    ] { check(meetings.isEcho(words, from: from, until: until) == echo, "“\(words)” at \(from) \(echo ? "is" : "is not") Hover's voice") }
+
+    let asks = heard(["Shall I send it? Say yes."])
+    check(asks.isEcho("yes", from: 14.1, until: 14.4) && asks.isEcho("Yes.", from: 15.5, until: 15.9), "a yes that Hover just said is no answer")
+    check(!asks.isEcho("yes", from: 18.1, until: 18.4), "later it is")
+    check(!heard(["Send this email to Camille?"]).isEcho("yes", from: 14.1, until: 14.4), "a quick yes to a question without the word is one")
+    check(heard(["Send this email to Camille?"]).isEcho("yes", from: 13.5, until: 13.9), "but a sound under the question is not sure enough")
+    check(heard(["Shall I send it?"]).isEcho("send it", from: 13.9, until: 14.4), "the end of the question is no order")
+    check(heard(["Still talking about the weather"], until: nil).isEcho("about the weather", from: 12, until: 13), "while it speaks")
+    check(!heard([]).isEcho("yes", from: 1, until: 2), "Hover said nothing")
+    check(heard(["会議は三つあります"]).isEcho("会議は三つ", from: 11, until: 12.5) && !heard(["会議は三つあります"]).isEcho("明日はどう", from: 11, until: 12.5), "without spaces")
+    check(EchoGuard.words("L’été, à 9:30 !") == ["l", "ete", "a", "9", "30"], "words are compared without marks and accents")
+    // Two speeches: the words of the first are not those of the second.
+    var two = heard(["The red one."])
+    two.says("Which size?", at: 30)
+    two.silent(at: 31)
+    check(!two.isEcho("the red one", from: 30.2, until: 31.2) && two.isEcho("which size", from: 30.2, until: 31.2), "each speech at its own time")
+}
+
+// The sound of a sentence, in pieces of any size.
+func speechSoundChecks() {
+    func data(_ samples: [Int16]) -> Data { samples.reduce(into: Data()) { $0 += [UInt8(truncatingIfNeeded: $1), UInt8(truncatingIfNeeded: $1 >> 8)] } }
+    func samples(_ data: Data) -> [Int16] { stride(from: 0, to: data.count, by: 2).map { Int16(bitPattern: UInt16(data[$0]) | UInt16(data[$0 + 1]) << 8) } }
+    /// The whole of a sound, given in pieces of `size` bytes.
+    func shaped(_ sound: [Int16], size: Int) -> (out: [Int16], audible: Bool) {
+        var speech = SpeechSound(), out = Data()
+        let all = data(sound)
+        for start in stride(from: 0, to: all.count, by: size) { out += speech.add(all[start..<min(all.count, start + size)]) }
+        out += speech.end()
+        return (samples(out), speech.audible)
+    }
+    let quiet = [Int16](repeating: 0, count: 12_000), word = (0..<6_000).map { $0 % 2 == 0 ? Int16(8_000) : -8_000 }
+    let pause = Int(SpeechSound.pause * SpeechSound.rate)
+    let whole = shaped(quiet + word + quiet + word + quiet, size: 100_000).out
+    check(
+        whole.count == 480 + 6_000 + 12_000 + 6_000 + pause, "half a second of silence before and after goes, a pause between two words stays: \(whole.count)")
+    for size in [1, 3, 1_001, 4_096] { check(shaped(quiet + word + quiet + word + quiet, size: size).out == whole, "the same in pieces of \(size) bytes") }
+    let bare = shaped(word, size: 4_096).out
+    check(bare.count == 6_000 + pause, "a pause is added where the voice leaves none")
+    check(bare[0] == 0 && abs(bare[60]) == 4_000 && abs(bare[3_000]) == 8_000 && abs(bare[5_940]) < 4_100 && bare[5_999] == 0, "it fades in and out")
+    let none = shaped(quiet, size: 4_096), faint = shaped([Int16](repeating: 5, count: 9_000), size: 4_096)
+    check(none.out.isEmpty && !none.audible && faint.out.isEmpty && !faint.audible, "nothing to hear is no sound")
+    check(shaped([], size: 1).out.isEmpty && shaped([900], size: 1).out.count == 1 + pause, "nothing, and next to nothing")
+    var speech = SpeechSound()
+    check(speech.add(data(quiet + word)).count / 2 == 480 + 6_000 - 120 && speech.audible, "played as it comes, but for the last moment")
+    check(abs(SpeechSound.seconds(data(quiet)) - 0.5) < 1e-9, "its length")
+}
