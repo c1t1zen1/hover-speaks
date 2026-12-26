@@ -3,17 +3,27 @@ import Foundation
 
 /// A voice that makes the sound a test tells it to, without a Mac's voices.
 final class TestVoice: SpeechEngine, @unchecked Sendable {
-    enum Answer { case sound(Double), silence, error, nothing, breaksOff }
+    enum Answer { case sound(Double), silence, error, nothing, breaksOff, slow(Double) }
     private let lock = NSLock()
     private var script: [String: Answer] = [:]
     private var asked: [String] = []
     private var cancelled: [String] = []
+    private var made: [String] = [], stops = 0
 
     func answer(_ sentence: String, _ answer: Answer) { lock.withLock { script[sentence] = answer } }
     var sentences: [String] { lock.withLock { asked } }
     var stopped: [String] { lock.withLock { cancelled } }
 
+    /// The languages it was made ready for, and the times it was let go.
+    var prepared: [String] { lock.withLock { made } }
+    var released: Int { lock.withLock { stops } }
+
     func voices() async -> [SpeechVoice] { [] }
+    func prepare(language: String, voice: String?) async -> Bool {
+        lock.withLock { made.append(language) }
+        return true
+    }
+    func stop() { lock.withLock { stops += 1 } }
     func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error> {
         let answer = lock.withLock { () -> Answer in
             asked.append(sentence)
@@ -32,6 +42,11 @@ final class TestVoice: SpeechEngine, @unchecked Sendable {
                 stream.finish()
             case .error: stream.finish(throwing: SpeechFailure.engine("a self-test"))
             case .nothing: break
+            case .slow(let seconds):
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                    stream.yield(Data(repeating: 0x20, count: 4_800))
+                    stream.finish()
+                }
             case .breaksOff:
                 stream.yield(Data(repeating: 0x20, count: 9_600))
                 stream.finish(throwing: SpeechFailure.engine("a self-test"))
@@ -75,11 +90,12 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
 @MainActor struct SilentMouth {
     let mouth: Mouth
     let apple = TestVoice(), local = TestVoice(), speaker = TestSpeaker()
-    init(_ chosen: SpeechVoice.Engine = .apple, patience: Double = 0.3) {
+    init(_ chosen: SpeechVoice.Engine = .apple, patience: Double = 0.3, coldPatience: Double = 0.3) {
         let (apple, local) = (apple, local)
         mouth = Mouth(
             voices: .init(chosen: { chosen }, engine: { $0 == .apple ? apple : local }, voice: { _, _ in nil }, speed: { 1 }), loudspeaker: speaker,
-            echo: EchoGuard(always: { $0 == "stop" }, agrees: { $0 == "yes" }), patience: patience)
+            echo: EchoGuard(always: { $0 == "stop" }, agrees: { $0 == "yes" }), patience: patience,
+            coldPatience: coldPatience)
     }
     func silence(within seconds: Double = 3) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
@@ -207,4 +223,70 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         deaf.mouth.say(["One."], language: "en-US", as: .answer)
         check(await deaf.silence(within: 6), "nor one that never says it is done")
     }
+    // The model on this Mac has to load first.
+    do {
+        let t = SilentMouth(patience: 0.2, coldPatience: 1.5)
+        t.apple.answer("Send it?", .error)
+        t.local.answer("Send it?", .slow(0.7))
+        t.mouth.say(["Send it?"], language: "en-US", as: .question)
+        check(await t.sound() && t.local.sentences == ["Send it?"], "Apple's voice failed: the question is read once the model is there")
+        _ = await t.silence()
+        t.mouth.prepare(language: "en-US")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(t.local.prepared == ["en-US"], "from then on the model is kept ready")
+        t.local.answer("Again?", .slow(0.7))
+        t.apple.answer("Again?", .error)
+        t.mouth.say(["Again?"], language: "en-US", as: .question)
+        let over = await t.silence()
+        check(over && t.speaker.played <= 2, "a model that is loaded gets no such time")
+    }
+    do {
+        let t = SilentMouth(patience: 0.2, coldPatience: 0.6)
+        var late = 0, log: [String] = []
+        t.mouth.onTooLate = { late += 1 }
+        t.mouth.onLog = { event, _ in log.append(event) }
+        t.apple.answer("One.", .error)
+        t.local.answer("One.", .nothing)
+        t.mouth.say(["One.", "Two."], language: "en-US", as: .answer)
+        t.mouth.say(["Send it?"], language: "en-US", as: .question)
+        check(
+            await t.sound() && late == 1 && !t.local.sentences.contains("Two."), "what would come too late is dropped, the question behind it is read: \(log)")
+        _ = await t.silence()
+        t.mouth.say(["Three."], language: "en-US", as: .answer)
+        check(t.mouth.busy, "and the voices are tried again at once")
+        t.mouth.stop()
+    }
+    do {
+        let t = SilentMouth(.local, patience: 0.2)
+        t.local.answer("One.", .slow(1))
+        for _ in 0..<3 {
+            t.mouth.say(["One."], language: "en-US", as: .answer)
+            _ = await t.silence()
+        }
+        check(
+            t.local.sentences.count == 3 && t.apple.sentences.count == 3,
+            "a chosen model that still loads is asked each time, and Apple's voice speaks meanwhile")
+        t.mouth.prepare(language: "fr-FR")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(t.local.prepared == ["fr-FR"], "it is loaded ahead when it was chosen")
+    }
+    do {
+        let t = SilentMouth()
+        t.mouth.prepare(language: "en-US")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(t.local.prepared.isEmpty && t.local.released == 0, "with Apple's voice at work, no model is loaded")
+        let choice = Choice()
+        let mouth = Mouth(
+            voices: .init(
+                chosen: { choice.engine }, engine: { [apple = t.apple, local = t.local] in $0 == .apple ? apple : local }, voice: { _, _ in nil }, speed: { 1 }),
+            loudspeaker: t.speaker, echo: EchoGuard(always: { _ in false }, agrees: { _ in false }))
+        mouth.voiceChanged()
+        choice.engine = .apple
+        mouth.voiceChanged()
+        mouth.voiceChanged()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(t.local.released == 1, "back to Apple's voice: the model is let go, once")
+    }
 }
+
+@MainActor private final class Choice { var engine = SpeechVoice.Engine.local }

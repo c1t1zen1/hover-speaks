@@ -79,6 +79,9 @@ func controlAnswerChecks() {
         let (sent, asked) = await edit(breaks, editing: true, focus: chat, yes: yes)
         check(sent.isEmpty == (yes != true) && asked == (yes == nil ? 0 : 1), "a line break where return sends, answer \(String(describing: yes)): \(sent)")
     }
+    // Hover adds this line break itself.
+    let under = await edit(#"{"part": "last_line", "insert": "after", "text": "Bye"}"#, editing: true, focus: chat, yes: false)
+    check(under.sent.isEmpty && under.asked == 1, "a line of its own where return sends is asked about too: \(under.sent)")
     let plain = await edit(#"{"find": "Tuesday", "text": "Friday"}"#, editing: true, focus: chat, yes: false)
     check(plain.sent == [line] && plain.asked == 0, "changing a word of a draft sends nothing, and does not ask")
     check(
@@ -118,6 +121,10 @@ func controlAnswerChecks() {
         after {
             $0.note(.keys); $0.forget()
         } == nil, "undone once")
+    check(
+        after {
+            $0.note(.keys); $0.tookBack()
+        } == .other, "Hover pressed ⌘Z itself in the same request: the next one would take back the user's work")
     let agent = offline()
     agent.executor.undo.note(.final(.send))
     let reached = InputDriver.reached

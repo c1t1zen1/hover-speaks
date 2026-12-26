@@ -11,6 +11,8 @@ import ApplicationServices
         let window: AXUIElement?
         /// The words that changed, and their field.
         var words: (edit: TextEdit.Change, field: AXUIElement)?
+        /// How that field read right after.
+        var left: String?
         fileprivate let request: Int
     }
     private(set) var last: Record?
@@ -31,9 +33,16 @@ import ApplicationServices
         let app = background.flatMap { NSRunningApplication(processIdentifier: $0.pid) } ?? NSWorkspace.shared.frontmostApplication
         last = Record(
             change: change, pid: app?.processIdentifier, app: background?.name ?? app?.localizedName, bundleID: app?.bundleIdentifier,
-            window: undoable ? app.flatMap { Self.window(of: $0.processIdentifier) } : nil, words: words, request: request)
+            window: undoable ? app.flatMap { Self.window(of: $0.processIdentifier) } : nil, words: words,
+            left: words.flatMap { Self.text(of: $0.field) }, request: request)
         typedSince = false
         watch(undoable)
+    }
+
+    /// Hover pressed ⌘Z itself: what it changed last is not there any more.
+    func tookBack() {
+        last = nil
+        note(.other)
     }
 
     func forget() {
@@ -51,8 +60,16 @@ import ApplicationServices
     /// The text is still what Hover left.
     var holds: Bool {
         guard let words = last?.words else { return false }
-        return AXRead.attr(words.field, kAXValueAttribute) as? String == words.edit.after
+        return Self.text(of: words.field) == words.edit.after
     }
+
+    /// The text can be read, and is not what Hover left.
+    var changedSince: Bool {
+        guard let last, let words = last.words, let left = last.left, let now = Self.text(of: words.field) else { return false }
+        return now != left
+    }
+
+    private static func text(of field: AXUIElement) -> String? { AXRead.attr(field, kAXValueAttribute) as? String }
 
     private static func window(of pid: pid_t) -> AXUIElement? {
         let root = AXUIElementCreateApplication(pid)

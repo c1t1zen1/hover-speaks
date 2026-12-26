@@ -23,6 +23,9 @@ public struct TextEdit: Codable, Equatable, Sendable {
     /// Empty: the words are deleted.
     var text: String
 
+    /// The new words may bring a line break: their own, or the one that puts them on a line apart. Typed, it is a Return.
+    var breaksLine: Bool { text.contains(where: \.isNewline) || insert != nil && (part == .lastLine || part == .lastParagraph) }
+
     /// Why nothing was changed, for Holo.
     struct Problem: Error, Equatable, CustomStringConvertible {
         let message: String

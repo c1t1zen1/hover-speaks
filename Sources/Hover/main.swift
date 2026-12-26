@@ -709,7 +709,10 @@ import DiveKit
             self?.agent.setVoiceReplies(on)
             self?.buildMenu()
         }
-        voiceSettings.onChange = { [weak self] in self?.buildMenu() }
+        voiceSettings.onChange = { [weak self] in
+            self?.agent.voiceChanged()
+            self?.buildMenu()
+        }
         voiceSettings.microphoneOpen = { [weak self] in self?.agent.voiceActive ?? false }
         voiceSettings.taskRunning = { [weak self] in self?.agent.running ?? false }
         voiceSettings.refresh()

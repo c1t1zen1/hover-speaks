@@ -22,13 +22,18 @@ public final class LocalVoices: SpeechEngine, @unchecked Sendable {
     }
 
     /// Loads the model of this voice ahead of the first sentence. Nothing happens without one; a failure shows when Hover speaks.
-    public func prepare(language: String, voice: String? = nil) async {
+    @discardableResult public func prepare(language: String, voice: String? = nil) async -> Bool {
+        let done = Flag()
         await queue.add { [self] in
             let found = install()
             guard !Task.isCancelled, let choice = LocalChoice.voice(voice, language: language, ready: found.ready) else { return }
-            try? await server.prepare(model: choice.model, voice: choice.voice, install: found)
+            if (try? await server.prepare(model: choice.model, voice: choice.voice, install: found)) != nil { done.isUp = true }
         }.value
+        return done.isUp
     }
+
+    /// Raised in the queue, read once it is over.
+    private final class Flag: @unchecked Sendable { var isUp = false }
 
     public func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { stream in

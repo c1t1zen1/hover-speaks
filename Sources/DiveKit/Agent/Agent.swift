@@ -426,6 +426,7 @@ import ImageIO
         lastWasVoice = false
         backgroundActive = true
         backgroundRequest = words
+        aloud.getReady(for: words)
         busy = true
         running = true
         let currentClient = connect(key)
@@ -894,6 +895,7 @@ import ImageIO
         backgroundActive = false
         backgroundRequest = nil
         aloud.taken()
+        aloud.staysReady(false)
         aloud.onSpeaking = nil
         guard task != nil else { return }
         if busy { endedAt = nil }
@@ -1185,6 +1187,7 @@ import ImageIO
         await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
         guard isCurrent(gen), !Task.isCancelled else { return }
         voiceActive = true
+        aloud.staysReady(true)
         voiceOpenedAt = pushToTalk ? nil : ProcessInfo.processInfo.systemUptime
         followUp = FollowUp()
         doubt = Doubt()
@@ -1504,8 +1507,7 @@ import ImageIO
             if command.undoes, self.isCurrent(gen) {
                 let told = self.undone(command, batch, text)
                 self.emit(gen, .said(told))
-                self.aloud.say(told, as: .answer, french: command.french)
-                self.emit(gen, .finished(told))
+                self.emit(gen, .finished(told))  // which also says it aloud
             }
             if self.voiceActive, !self.busy { self.emit(gen, .listening) }
         }
@@ -1637,6 +1639,7 @@ import ImageIO
     /// Sets up a request on the right display, then puts the user's windows and pointer back.
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
+        aloud.getReady(for: request)
         changed = false
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.

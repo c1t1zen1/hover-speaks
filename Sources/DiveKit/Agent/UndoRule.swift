@@ -28,9 +28,11 @@ struct UndoRule: Equatable, Sendable {
     var inFront = false
     /// The user has typed in that app since.
     var typedSince = false
+    /// The text can be read, and somebody has changed it since: dictated, pasted or dragged words come without a key.
+    var changedSince = false
 
     enum Plan: Equatable, Sendable { case restore, press, refuse(Refusal) }
-    enum Refusal: Equatable, Sendable { case nothing, final(Effect?), typed, elsewhere, other, background }
+    enum Refusal: Equatable, Sendable { case nothing, final(Effect?), typed, changed, elsewhere, other, background }
 
     var plan: Plan {
         switch change {
@@ -41,6 +43,7 @@ struct UndoRule: Equatable, Sendable {
         case .text where holds: return .restore
         case .text, .keys:
             if typedSince { return .refuse(.typed) }
+            if changedSince { return .refuse(.changed) }
             return inFront ? .press : .refuse(.elsewhere)
         }
     }
@@ -61,6 +64,9 @@ struct UndoRule: Equatable, Sendable {
         // A letter alone is a page's shortcut: it archives a mail as well as it writes.
         return !held.contains("ctrl") && ["delete", "del", "forwarddelete", "forward_delete"].contains(key) ? .edits : .acts
     }
+
+    /// ⌘Z itself. Hover's change is taken back then, and another ⌘Z would go on to what was there before it.
+    static func isUndo(_ keys: [String]) -> Bool { Set(keys.map { $0.lowercased() == "command" ? "cmd" : $0.lowercased() }) == ["cmd", "z"] }
 
     // MARK: what the user is told
 
@@ -87,6 +93,10 @@ struct UndoRule: Equatable, Sendable {
             return french
                 ? "Vous avez écrit\(place) depuis : je n’annule rien, pour ne pas toucher à votre texte."
                 : "You have typed\(place) since, so I left it alone: undoing now could take back your own words."
+        case .changed:
+            return french
+                ? "Le texte a changé depuis\(place) : je n’annule rien, pour ne pas toucher à ce que vous avez fait."
+                : "The text has changed since\(place), so I left it alone: undoing now could take back your own change."
         case .elsewhere:
             return french
                 ? "Mon dernier changement était\(app.map { " dans \($0)" } ?? " dans une autre fenêtre"). Revenez-y, puis redemandez-moi."

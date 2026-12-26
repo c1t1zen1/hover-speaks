@@ -28,6 +28,22 @@ struct CaretAim: Equatable, Sendable {
         var aim: CGPoint?
         /// It selected something: a double-click, cmd+a, shift with an arrow.
         var selects = false
+
+        mutating func follow(_ command: Command, pointer: CGPoint) {
+            switch command {
+            case .click(_, _, .left, let count, let holding): self = .init(aim: pointer, selects: count > 1 || !holding.isEmpty)
+            case .type, .typeReplacing, .typeAppending: selects = false
+            case .edit, .undo: self = .init()
+            case .press(let keys, _):
+                let extends = keys.contains("shift") && ["left", "right", "up", "down", "home", "end"].contains(keys.last ?? "")
+                self = .init(selects: extends || Set(keys) == ["cmd", "a"])
+            case .drag: self = .init(selects: true)
+            // The cursor stays in its text, but another part of it is now under that point.
+            case .scroll, .scrollBy: aim = nil
+            case .click, .hold, .open, .url, .display: self = .init()
+            default: break
+            }
+        }
     }
 
     enum Verdict: String, Sendable {

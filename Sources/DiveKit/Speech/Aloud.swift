@@ -11,6 +11,8 @@ import AppKit
     private struct Writing {
         var answer: AnswerAloud
         var silenced = false
+        /// No voice was ready for its beginning.
+        var tooLate = false
     }
     private var writing: [SpokenText.Kind: Writing] = [:]
     /// The last question, to ask it again: once, for a yes that came before its end.
@@ -19,6 +21,7 @@ import AppKit
     var onSpeaking: ((Bool) -> Void)?
     /// Watches for Esc while Hover speaks, also when no task runs.
     private var keys: [Any] = []
+    private var ready: Task<Void, Never>?
     private var silencedAt: TimeInterval?
     private var stepOver: TimeInterval = 0
     /// The user is talking.
@@ -54,6 +57,10 @@ import AppKit
         mouth.onSpeaking = { [weak self] on in
             self?.watchKeys(on)
             self?.onSpeaking?(on)
+        }
+        mouth.onTooLate = { [weak self] in
+            guard let self else { return }
+            for kind in self.writing.keys { self.writing[kind]?.tooLate = true }
         }
         mouth.onLog = { [weak self] event, details in self?.agent?.log?.event(event, details) }
     }
@@ -98,7 +105,7 @@ import AppKit
     func write(_ text: String, as kind: SpokenText.Kind = .answer) {
         guard isOn else { return }
         var current = writing[kind] ?? fresh()
-        guard !current.silenced else { return }
+        guard !current.silenced, !current.tooLate else { return }
         let sentences = current.answer.write(text)
         writing[kind] = current
         guard !sentences.isEmpty else { return }
@@ -112,13 +119,17 @@ import AppKit
         var current = writing.removeValue(forKey: kind) ?? fresh()
         guard !current.silenced else { return }
         let asks = ReplyPolicy.asksBack(text)
+        // Its beginning was not heard: only a question is still worth it.
+        if current.tooLate { current = fresh(.quiet) }
         let sentences = current.answer.end(text, asks: asks, order: asks && !OrderGate.amounts(text).isEmpty)
-        speak(sentences, kind, current.answer.language)
+        speak(sentences, kind, current.answer.language, waits: asks)
         if asks { question = (sentences, current.answer.language, kind) }
         mouth.expects(more: false)
     }
 
-    private func fresh() -> Writing { Writing(answer: AnswerAloud(talk: Preferences.talk) { [weak self] in self?.language($0) ?? "en-US" }) }
+    private func fresh(_ talk: Talk = Preferences.talk) -> Writing {
+        Writing(answer: AnswerAloud(talk: talk) { [weak self] in self?.language($0) ?? "en-US" })
+    }
 
     /// The answer will not come.
     func drop(_ kind: SpokenText.Kind) {
@@ -141,17 +152,39 @@ import AppKit
         speak([words], .step, Phrases.french ? "fr-FR" : Self.tag(english))
     }
 
-    private func speak(_ sentences: [String], _ kind: SpokenText.Kind, _ language: String) {
+    private func speak(_ sentences: [String], _ kind: SpokenText.Kind, _ language: String, waits: Bool = false) {
         guard isOn, !sentences.isEmpty else { return }
-        mouth.say(sentences, language: language, as: kind)
+        mouth.say(sentences, language: language, as: kind, waits: waits)
     }
 
     /// The question once more. Not a second time: whatever answers it may be Hover's own voice.
     func askAgain() {
         userTalks(false)
-        guard let asked = question else { return }
+        // It is still to be read: once is enough.
+        guard let asked = question, mouth.speaking || !mouth.saying(asked.kind) else { return }
         question = nil
-        speak(asked.sentences, asked.kind, asked.language)
+        speak(asked.sentences, asked.kind, asked.language, waits: true)
+    }
+
+    // MARK: the voice model on this Mac
+
+    /// A task starts, or the microphone opens: Hover will speak soon. `request`: tells the language.
+    func getReady(for request: String? = nil) {
+        guard isOn else { return }
+        mouth.prepare(language: request.map(language) ?? Self.tag(english))
+    }
+
+    /// While the microphone is on, the user can speak at any moment: the model stays loaded. Not when it is off.
+    func staysReady(_ on: Bool) {
+        ready?.cancel()
+        ready = nil
+        guard on, allowed else { return }
+        ready = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.getReady()
+                try? await Task.sleep(nanoseconds: UInt64(VoiceReadiness.refresh * 1e9))
+            }
+        }
     }
 
     // MARK: silence
@@ -226,6 +259,9 @@ import AppKit
 extension Agent {
     /// Esc, as any part of the app sees it: true when it only silenced Hover, and does nothing else.
     public func silences(_ event: NSEvent) -> Bool { aloud.silences(at: event.timestamp) }
+
+    /// The user chose another voice: the model of the one they left is let go.
+    public func voiceChanged() { if aloud.allowed { mouth.voiceChanged() } }
 
     /// Whether Hover may speak at all. Only the app sets it.
     public var speaksAloud: Bool {

@@ -8,6 +8,10 @@ struct SpeechLine {
         let text: String
         let language: String
         let kind: SpokenText.Kind
+        /// It ends in a question that the user must answer.
+        var waits = false
+        /// When Hover had it to say.
+        var since: TimeInterval = 0
     }
 
     enum Order: Equatable {
@@ -48,14 +52,17 @@ struct SpeechLine {
     var lines: [Line] { entries.map(\.line) }
 
     /// Adds sentences at the end. Words on a step are news: they take the place of older ones that still wait, and never wait behind an answer.
-    mutating func add(_ texts: [String], language: String, kind: SpokenText.Kind) -> [Order] {
+    mutating func add(_ texts: [String], language: String, kind: SpokenText.Kind, waits: Bool = false, at now: TimeInterval = 0) -> [Order] {
         guard !texts.isEmpty else { return [] }
         if kind == .step, entries.contains(where: { $0.line.kind != .step }) || held { return [] }
         var orders: [Order] = []
         // Steps make room: for the next one, and for what the user waits for.
         for entry in entries where entry.line.kind == .step && !entry.playing && entry.asked { orders.append(.forget(entry.line.id)) }
         entries.removeAll { $0.line.kind == .step && !$0.playing }
-        for text in texts { entries.append(Entry(line: line(text, language, kind), other: other)) }
+        for text in texts {
+            last += 1
+            entries.append(Entry(line: Line(id: last, text: text, language: language, kind: kind, waits: waits, since: now), other: other))
+        }
         return orders + advance()
     }
 
@@ -90,9 +97,19 @@ struct SpeechLine {
         for j in i..<entries.count {
             if entries[j].asked { orders.append(.forget(entries[j].line.id)) }
             let old = entries[j].line
-            entries[j] = Entry(line: line(old.text, old.language, old.kind), other: true)
+            last += 1
+            entries[j] = Entry(line: Line(id: last, text: old.text, language: old.language, kind: old.kind, waits: old.waits, since: old.since), other: true)
         }
         return orders + advance()
+    }
+
+    /// The sound of this sentence would come too late. The questions behind it are still asked, the rest of the line is not said.
+    mutating func tooLate(_ id: Int) -> [Order] {
+        guard let entry = entries.first(where: { $0.line.id == id && !$0.playing }) else { return [] }
+        guard !entry.line.waits else { return stop() }
+        let late = entries.filter { !$0.playing && !$0.line.waits }
+        entries.removeAll { !$0.playing && !$0.line.waits }
+        return late.filter(\.asked).map { .forget($0.line.id) } + advance()
     }
 
     /// Silence, now.
@@ -115,11 +132,6 @@ struct SpeechLine {
     mutating func hold(_ on: Bool) -> [Order] {
         held = on
         return advance()
-    }
-
-    private mutating func line(_ text: String, _ language: String, _ kind: SpokenText.Kind) -> Line {
-        last += 1
-        return Line(id: last, text: text, language: language, kind: kind)
     }
 
     private mutating func change(_ id: Int, _ change: (inout Entry) -> Void) -> [Order] {

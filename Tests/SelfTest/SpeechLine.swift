@@ -136,6 +136,54 @@ func speechLineChecks() {
     }
 }
 
+// The voice model on this Mac: when it is needed, how long it may take, and what is still worth hearing.
+func voiceReadinessChecks() {
+    func ask(_ v: VoiceReadiness, _ engine: SpeechVoice.Engine, _ language: String = "en-US", last: Bool = true, midway: Bool = false, at now: Double = 100)
+        -> Double
+    {
+        v.limit(engine, language: language, last: last, midway: midway, at: now)
+    }
+    var voice = VoiceReadiness(chosen: .apple)
+    check(!voice.wantsLocal && ask(voice, .apple) == 4, "Apple's voices need nothing loaded")
+    check(
+        ask(voice, .local) == 20 && ask(voice, .local, last: false) == 4 && ask(voice, .local, midway: true) == 8,
+        "a model from cold gets time, if nothing else can speak")
+    voice.failed(.apple)
+    check(voice.wantsLocal, "Apple's voice failed once: the other one is kept ready")
+    voice.worked(.local, language: "en-GB", at: 100)
+    check(ask(voice, .local) == 4 && ask(voice, .local, "fr-FR") == 20, "loaded for one language")
+    check(ask(voice, .local, at: 100 + VoiceReadiness.staysLoaded + 1) == 20 && VoiceReadiness.refresh < VoiceReadiness.staysLoaded, "and let go when idle")
+    check(VoiceReadiness.staysLoaded < LocalRequest.idle, "Hover never counts on a model that the server has let go")
+    voice.failed(.local)
+    check(ask(voice, .local) == 20, "a server that died has to load again")
+    check(!voice.choose(.apple), "Apple was the choice all along")
+    check(!voice.choose(.local) && voice.wantsLocal, "the user chose the model")
+    voice.worked(.local, language: "en", at: 100)
+    check(voice.choose(.apple) && !voice.wantsLocal && ask(voice, .local) == 20, "back to Apple's voices: it is let go, and Apple's get another chance")
+    check(!voice.choose(.apple), "once")
+    func line(_ kind: SpokenText.Kind, waits: Bool = false) -> SpeechLine.Line { .init(id: 1, text: "", language: "en", kind: kind, waits: waits, since: 100) }
+    for (kind, seconds) in [(SpokenText.Kind.step, 3.0), (.done, 6), (.answer, 12), (.aside, 12), (.error, 12)] {
+        check(
+            VoiceReadiness.isWorthSaying(line(kind), at: 100 + seconds) && !VoiceReadiness.isWorthSaying(line(kind), at: 101 + seconds),
+            "\(kind) is news for \(seconds) s")
+    }
+    check(
+        VoiceReadiness.isWorthSaying(line(.question, waits: true), at: 1_000) && VoiceReadiness.isWorthSaying(line(.answer, waits: true), at: 1_000),
+        "a question that waits is always asked")
+
+    // What comes too late goes, the questions stay.
+    var queue = SpeechLine()
+    _ = queue.add(["A", "B"], language: "en", kind: .answer)
+    let first = queue.lines[0].id
+    _ = queue.add(["Send it?"], language: "en", kind: .question, waits: true)
+    let orders = queue.tooLate(first)
+    check(queue.lines.map(\.text) == ["Send it?"] && orders.first == .forget(first), "an answer that is too late makes room for the question: \(orders)")
+    check(queue.tooLate(first).isEmpty, "once")
+    _ = queue.failed(queue.lines[0].id)
+    check(queue.lines.first?.waits == true, "the other voice knows that it waits")
+    check(!queue.tooLate(queue.lines[0].id).isEmpty && !queue.busy, "a question that no voice could ask leaves the queue empty")
+}
+
 // Hover's own voice in the microphone.
 func echoGuardChecks() {
     let refusals: Set<String> = ["stop", "no", "non"], yes: Set<String> = ["yes", "oui", "send it", "ok"]
