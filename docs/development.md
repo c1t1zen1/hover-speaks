@@ -1,23 +1,23 @@
-# Developing Hover
+# Developing Hover Speaks
 
-[Hover](../README.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
+[Hover Speaks](../README.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
 
 ## Build from source
 
 Use an Apple Silicon Mac with the Command Line Tools and a macOS 26 SDK.
 The app targets macOS 14 and later. You can also build on a newer Mac and copy
-`build/Hover.app` to a Mac running macOS 14 or 15.
+`build/Hover Speaks.app` to a Mac running macOS 14 or 15.
 
 ```bash
-git clone https://github.com/hcompai/hover.git
-cd hover
+git clone https://github.com/c1t1zen1/hover-speaks.git
+cd hover-speaks
 scripts/build.sh --run
 ```
 
 If you already have a checkout, run just the last command from its root.
-It closes any running Hover instance before launch. Omit `--run` to build only.
+It closes a running Hover Speaks before launch, never H's Hover: the process is `HoverSpeaks`. Omit `--run` to build only.
 
-Before your first build, run `scripts/signing.sh` once so that macOS keeps Hover's permissions
+Before your first build, run `scripts/signing.sh` once so that macOS keeps the app's permissions
 across rebuilds ([details](#toolchain-and-signing)).
 
 | Command | Result |
@@ -25,7 +25,7 @@ across rebuilds ([details](#toolchain-and-signing)).
 | `scripts/dev.sh` | Try a change on a real task ([details](#try-a-change)) |
 | `scripts/test.sh` | Run local self-tests and replay the regression suite |
 | `scripts/lint.sh` | Check Swift, Python and JavaScript formatting |
-| `scripts/dmg.sh` | Package `dist/Hover.dmg` with `uv` |
+| `scripts/dmg.sh` | Package `dist/Hover-Speaks.dmg` with `uv` |
 
 ### Try a change
 
@@ -69,22 +69,13 @@ macOS may ask for permissions once more when you switch identities.
 The packaging script checks for bundled `.env` files and likely API keys before creating the installer.
 
 Every build uses the hardened runtime with the entitlements in `Resources/Hover.entitlements`.
-To release, raise the version in `scripts/build.sh`, merge it, then run the **Release** workflow on `main` with
-the new tag. It signs and notarizes `Hover.dmg` and drafts a release: write its notes and publish it.
-Publishing it is what sends the update: every Hover from 0.1.7 on reads `appcast.xml` in the latest release, then installs its
-`Hover.dmg` ([Sparkle](https://sparkle-project.org)). Keep both files in the release. A tag with a dash, such as `v0.1.8-preview`, makes a
-pre-release: nobody is updated to it.
-Without a tag, the workflow only keeps the notarized `Hover.dmg` and its `appcast.xml` in its artifacts.
+Hover Speaks has no update feed, and H's is never used: a release of H's Hover would replace this app. `HOVER_FEED_URL`
+sets a Sparkle feed of your own.
 
-```bash
-gh workflow run release.yml --ref main -f tag=v0.1.7
-```
-
-The certificate and the notary key are secrets of the `release` environment, which only `main` can use:
-`DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.
-
-To do the same on your Mac, import the Developer ID certificate into your keychain, save the
-notary key once, then build:
+The **Release** workflow (`gh workflow run release.yml --ref main -f tag=v1.0.0`) signs and notarizes `Hover-Speaks.dmg` with
+your Developer ID and drafts a release. It needs a `release` environment with the secrets `DEVELOPER_ID_P12_BASE64`,
+`DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`, which this fork does not have yet.
+To do the same on your Mac, import the certificate into your keychain, save the notary key once, then build:
 
 ```bash
 xcrun notarytool store-credentials hover-notary --key AuthKey.p8 --key-id KEY_ID --issuer ISSUER_ID
@@ -95,7 +86,7 @@ The first packaged build downloads the official Apple Silicon ElevenLabs CLI. Th
 the pinned archive against its SHA-256 digest, includes its MIT license and signs the helper before
 signing Hover. Use `HOVER_NO_ELEVENLABS_CLI=1 scripts/build.sh` for an offline build
 with manual speech keys. Swift compilation and offline tests require no CLI download. The first build also downloads
-Sparkle, checked in the same way (`scripts/sparkle.sh`). A build that H does not sign has no update feed: it never replaces itself.
+Sparkle, checked in the same way (`scripts/sparkle.sh`).
 
 The CLI runs with an isolated home directory and no inherited credentials. Its session lives in
 the Vault between calls. During login and refresh, the CLI uses a private temporary directory
@@ -114,12 +105,12 @@ or a `.env.holo` file after checking the Vault. The benchmark skips the Vault.
 ### Preview the setup window
 
 ```bash
-HOVER_PREVIEW=1 scripts/build.sh                                   # separate bundle id, no hover:// links
-build/Hover.app/Contents/MacOS/Hover --snapshot-setup /tmp/shots   # every page, light and dark, as PNG
-open -n build/Hover.app --args -setupOnly YES                         # the setup window alone
+HOVER_PREVIEW=1 scripts/build.sh                                   # separate bundle id, no hoverspeaks:// links
+"build/Hover Speaks.app/Contents/MacOS/HoverSpeaks" --snapshot-setup /tmp/shots   # every page, light and dark, as PNG
+open -n "build/Hover Speaks.app" --args -setupOnly YES                # the setup window alone
 ```
 
-`open -g hover://permissions` writes what macOS really grants to `~/Library/Logs/Hover/permissions.json`.
+`open -g hoverspeaks://permissions` writes what macOS really grants to `~/Library/Logs/Hover Speaks/permissions.json`.
 
 ## Regression tests
 
@@ -134,6 +125,9 @@ the five known failures and the limits of the simulated environment.
 
 `Tests/Spreadsheets/run.sh numbers` (or `excel`) runs the spreadsheet tools in the real app, on new documents closed
 without saving. It is not in CI, which has neither app. `Tests/Finder/run.sh` does the same in Finder, on a new folder.
+
+`Tests/Editing/run.sh` checks text edits, moved cursors and undo in TextEdit, and tries Safari. It opens apps, clicks and
+types, so it takes over the screen and runs only where `CI=true` is set.
 
 The [browser interaction suite](../bench/general/README.md) adds 512 scenarios across 16
 families. It checks final UI state, replays 40 recorded model attempts and checks the
@@ -161,7 +155,7 @@ Turn on **Hover → Record Tasks on This Mac**, or run the task with `-logLevel 
 again with the prompt it had and with the one of your branch. Nothing is clicked.
 
 ```bash
-.build/swiftc/debug/HoverBench --replay ~/Library/Logs/Hover/TASK --step 4 --runs 5 --expect 'click .*Connect'
+.build/swiftc/debug/HoverBench --replay ~/Library/Logs/"Hover Speaks"/TASK --step 4 --runs 5 --expect 'click .*Connect'
 ```
 
 `--step` is the last one by default. `--expect` is a regular expression for the right decision: the command fails when this
@@ -177,6 +171,34 @@ A recording holds screenshots: do not commit one.
 Whether Holo writes a tool when it should, and whether its code works. The prompt, the tools and the sandbox are the real ones; the pages,
 sheets and sites are made up, so nothing on the Mac is touched. Calls are spaced for a key limited to 30 requests a minute.
 
+### Things that move by themselves
+
+```bash
+export HOLO_API_KEY=your-key
+bench/live/run.sh all             # snake, pong, runner, gauge, export
+bench/live/run.sh snake --without # the same, without reflex and watch
+```
+
+Real Holo and the real `LocalEye`, `Reflex` and `Watch`, in front of the pages of `bench/live/pages`, in a Chrome without a
+window. The agent loop is a small copy, so this does not test the app itself: focus, permissions, the screen stream.
+
+45 s a run, `holo4-27b`, 25 December 2026. "With" is the present code, with the reasoning of the app (`thinking task`) and the page at
+the size it has on a laptop; `--fast` turns the reasoning off:
+
+| What it takes | Page | With | Without (3 runs) |
+|---|---|---|---|
+| Line up with a moving target | `pong` | 14 of 14 (3 runs) | 0 of 36 or 37 |
+| Avoid what comes | `runner` | 33 obstacles in a row (3 runs) | 1 to 3 in a row |
+| Wait for an end | `export` | Right code, 2 calls (2 runs) | Right code, 20 calls |
+| Follow what jumps from square to square | `snake` | 0: out of reach (1 run) | 0 |
+
+`gauge` (keep a needle that drifts inside a zone that moves) came after the tools were written, to try them on something they were
+not improved on. The figures above were taken before the last change to the words of the tool.
+
+Where the tools help, a run takes 1 or 2 calls, against 33 to 36 without them. In the app itself, in one minute: 20 of 21 on `pong`,
+45 obstacles on `runner` (2 runs each), and the right code for `export` in 3 or 4 calls. The pages were made for this bench, and
+the tools were improved on all but `gauge`: other pages will do worse.
+
 ### Background tasks and hands-free speech
 
 ```bash
@@ -188,6 +210,7 @@ python3 bench/background/serve.py & .build/swiftc/release/HoverBench --backgroun
 .build/swiftc/release/HoverBench --addressed bench/addressed/cases.json      # or holdout.json, questions.json (small talk)
 .build/swiftc/release/HoverBench --addressed bench/addressed/answers.json    # after a question of Hover's
 .build/swiftc/release/HoverBench --addressed bench/addressed/short.json      # short, vague or misheard orders
+.build/swiftc/release/HoverBench --addressed bench/addressed/people.json     # what only a person nearby could answer
 .build/swiftc/release/HoverBench --interjection bench/interjection/cases.json    # or holdout.json
 .build/swiftc/release/HoverBench --requests bench/requests/cases.json        # or holdout.json
 ```
@@ -238,6 +261,8 @@ screen content and server load.
 - **No thinking before the first step.** Holo reasons at every later step (`thinking task`), and at the first when the
   request is a click ("click Q3"): otherwise it clicks something else when Q3 is not on screen. `thinking auto` turns its
   reasoning on only after a step failed or changed nothing on screen.
+- **No long reasoning on a screen that goes on by itself.** In a task that must react or wait, if the screen changed while Holo was
+  answering, the next step is not reasoned: its picture would be gone.
 - **Local commands.** Typed requests such as “Open Safari” can run locally in foreground mode.
 - **Local transcription.** [Parakeet](speech.md#on-this-mac) took about 40 ms to transcribe a
   completed sentence in local tests. It can mishear very short commands.

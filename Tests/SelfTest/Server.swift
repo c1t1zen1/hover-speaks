@@ -9,6 +9,16 @@ final class SimulatedServer: URLProtocol {
     nonisolated(unsafe) private static var hosts: [String] = []
     /// The probability of each first token, by model; any other model needs credits (402).
     nonisolated(unsafe) static var tokens: [String: [String: Double]]?
+    /// A server without token probabilities: it answers every request with this word.
+    nonisolated(unsafe) static var word: String?
+    nonisolated(unsafe) private static var bearers: Set<String> = []
+    /// What went in the Authorization header since the last call, with the host.
+    static func sent() -> Set<String> {
+        lock.withLock {
+            defer { bearers = [] }
+            return bearers
+        }
+    }
     private static let lock = NSLock()
     private static func model(_ request: URLRequest) -> String {
         guard let stream = request.httpBodyStream else { return "" }
@@ -28,7 +38,17 @@ final class SimulatedServer: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
-        Self.lock.withLock { Self.hosts.append(request.url!.host!) }
+        Self.lock.withLock {
+            Self.hosts.append(request.url!.host!)
+            if let bearer = request.value(forHTTPHeaderField: "Authorization") { Self.bearers.insert(request.url!.host! + " " + bearer) }
+        }
+        if let word = Self.word {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"choices":[{"message":{"content":"\#(word)"}}]}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if let tokens = Self.tokens {
             let p = tokens[Self.model(request)]
             let tops = (p ?? [:]).map { #"{"token":"\#($0.key)","logprob":\#(log($0.value))}"# }.joined(separator: ",")
@@ -164,4 +184,74 @@ private func serverChoiceChecks() async {
     Preferences.server = nil
     check(HServer.current == .us, "the US until Europe has accepted the key")
     Preferences.server = saved
+}
+
+/// With a server of the user's own and no leave to use H, nothing goes to H: not a step, a check or a warm-up.
+@MainActor func ownServerChecks() async {
+    let facts = Preferences.serverFacts
+    defer { Preferences.serverFacts = facts; SimulatedServer.status = nil; SimulatedServer.word = nil; _ = SimulatedServer.asked() }
+    func client(_ port: Int, fallback: Bool, key: String = "hk-test") -> HoloClient {
+        let server = ModelServer(base: URL(string: "http://127.0.0.1:\(port)/v1")!, model: "mine", fallbackToH: fallback, timeout: 20)
+        return HoloClient(apiKey: key, server: server, protocols: [SimulatedServer.self])
+    }
+    func ask(_ client: HoloClient) async -> String {
+        var options = HoloClient.Options()
+        options.model = "mine"
+        do { for try await _ in client.stream(messages: [.user("Hello")], tools: [], options: options) {} } catch { return Agent.describe(error) }
+        return ""
+    }
+    let off = client(8080, fallback: false)
+    _ = SimulatedServer.asked()
+    _ = SimulatedServer.sent()
+    for status in [nil, 404, 500, 503, 401] as [Int?] {
+        SimulatedServer.status = status
+        let said = await ask(off)
+        check(said.hasPrefix("Your model server at 127.0.0.1:8080 "), "the failure names the server (\(status ?? 0)): \(said)")
+        _ = try? await Decide.yes("Ready?", client: off)
+        _ = await off.selectionEvidence(request: "r", proposal: "p", options: ["p"])
+        _ = try? await RiskJudge.judge(client: off, model: "mine", request: "r", action: "a", crop: Data([1]))
+        await off.warmUp()
+        let asked = SimulatedServer.asked()
+        check(!asked.isEmpty && asked.allSatisfy { $0 == "127.0.0.1" }, "nothing goes to H (\(status ?? 0)): \(asked)")
+    }
+    check(!SimulatedServer.sent().contains { $0.contains("hk-test") }, "the H key stays home")
+
+    SimulatedServer.status = nil
+    _ = await ask(client(8081, fallback: true))
+    let allowed = SimulatedServer.asked()
+    check(allowed == ["127.0.0.1", "api.hcompany.ai"], "allowed, H stands in: \(allowed)")
+    _ = await ask(client(8082, fallback: true, key: HoloClient.noHKey))
+    let keyless = SimulatedServer.asked()
+    check(keyless == ["127.0.0.1"], "without an H key there is no H: \(keyless)")
+
+    // The leave is taken back while a task runs: its client asks H no more, also when its server is known to be down.
+    for (port, asksFirst) in [(8084, false), (8085, true)] {
+        let task = client(port, fallback: true)
+        if asksFirst { _ = await ask(task); _ = SimulatedServer.asked() }
+        task.forbidFallback()
+        let said = await ask(task), asked = SimulatedServer.asked()
+        check(
+            task.fallbackForbidden && asked == ["127.0.0.1"] && said.hasPrefix("Your model server at 127.0.0.1:\(port) "),
+            "taken back, H is not asked: \(asked), \(said)")
+    }
+    let patient = ModelServer(base: URL(string: "http://127.0.0.1:8086/v1")!, timeout: 300)
+    check(
+        HoloClient(apiKey: "hk-test", server: patient).session.configuration.timeoutIntervalForRequest == 300
+            && HoloClient(apiKey: "hk-test", server: ModelServer()).session.configuration.timeoutIntervalForRequest == 60,
+        "a slow server of the user's own gets its time")
+
+    // No probabilities: the word is asked for, once found out, and it can hold back but not approve.
+    Preferences.serverFacts = [:]
+    let words = client(8083, fallback: false)
+    SimulatedServer.word = "Yes"
+    let first = try? await Decide.yes("Ready?", client: words)
+    let twice = SimulatedServer.asked().count
+    let second = try? await Decide.yes("Ready?", client: words)
+    let once = SimulatedServer.asked().count
+    check(first?.yes == 1 && first?.measured == false && second?.yes == 1 && twice == 2 && once == 1, "found out once: \(twice), \(once)")
+    for (word, expected) in [("A", nil), ("B", false), ("Perhaps", nil)] as [(String, Bool?)] {
+        SimulatedServer.word = word
+        let answer = await UserAsk.understood("fine by me", question: "Send?", client: words, pool: ModelPool(["mine"], limit: 10))
+        check(answer == expected, "“\(word)” from a server without probabilities: \(String(describing: answer))")
+    }
 }

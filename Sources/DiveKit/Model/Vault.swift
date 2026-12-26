@@ -41,7 +41,7 @@ public enum Vault {
 
     /// One file per bundle id, so a preview build never touches the installed app's keys.
     static let file = SecretFile(
-        url: URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "io.holodive.agent", isDirectory: true)
+        url: URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? AppIdentity.bundleID, isDirectory: true)
             .appendingPathComponent("vault.json"),
         sealing: MacSeal.available)
     /// The Vault is read inside the app bundle only.

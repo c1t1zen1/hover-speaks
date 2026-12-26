@@ -5,7 +5,7 @@ import Foundation
 /// - an earlier screenshot has beside it the text read on it (`writeDown`);
 /// - past `rounds` steps, the older half becomes a `HistoryRecord`: what was done, and what the screens said.
 public enum WorkingMemory {
-    /// Leave a `HistoryRecord` where rounds and requests are dropped (`defaults write io.holodive.agent historyRecord -bool NO`: nothing).
+    /// Leave a `HistoryRecord` where rounds and requests are dropped (`defaults write com.c1t1zen.hoverspeaks historyRecord -bool NO`: nothing).
     public static var records: Bool { Preferences.historyRecord }
 
     /// Rounds of the task Holo sees. It uses a longer history only when it reasons all along.

@@ -4,23 +4,65 @@
 
 <h1 align="center">Hover Speaks</h1>
 
-<p align="center">Control your Mac by voice or text and it'll speak back to you.<br>
-Hover uses Holo models to answer questions about your screen, click and type.</p>
+<p align="center">Control your Mac by voice or text, and hear it answer.<br>
+It uses H Company's Holo models to answer questions about your screen, click and type.</p>
 
 <p align="center">
-  <a href="https://github.com/hcompai/hover/releases/latest"><strong>Download Hover</strong></a> ·
+  <a href="#build-and-run-it-on-your-mac">Build and run</a> ·
   <a href="docs/usage.md">User guide</a> ·
-  <a href="docs/development.md">Build from source</a>
+  <a href="docs/development.md">Development</a>
 </p>
 
-## Get started
+Hover Speaks is an independent fork of [Hover](https://github.com/hcompai/hover), H Company's open-source agent for the Mac.
+H Company does not make, endorse or support it. There is no download: you build it from this source. H's installer is H's
+app, not this one. Below, “Hover” means Hover Speaks.
 
-You need an **Apple Silicon Mac running macOS 14 or later** and an [H account](https://platform.hcompany.ai) with access to H Models.
+*Screenshots: none yet.*
 
-1. **Install Hover.** Open [Hover.dmg](https://github.com/hcompai/hover/releases/latest/download/Hover.dmg) and drag Hover into Applications.
-2. **Grant access.** Allow Accessibility, Screen Recording and Microphone during setup. Reopen the app when prompted.
-3. **Connect your H account.** Choose **Sign in with H** in **Account** and continue with Google in your browser. Hover saves a dedicated key on your Mac. To use an existing key, choose **Advanced**.
-4. **Choose how Hover hears you.** Connect ElevenLabs to talk in any of 15 languages, or download the voice model (483 MB, free, no account) to keep your audio on your Mac.
+## What Hover Speaks adds
+
+| Addition | What you get |
+| --- | --- |
+| Spoken replies | Hover says its answers, questions and errors aloud, with a voice of your Mac or a [local one](docs/voices.md) ([how it speaks](docs/speech.md#how-hover-speaks)) |
+| Text editing and undo | “change Tuesday to Friday”, “delete the last sentence”, “undo that” ([details](docs/usage.md#changing-text-and-undoing)) |
+| Your choice of model | H, a server on this Mac or your network, or another provider, in **Settings → Model** ([details](docs/models.md)) |
+| Its own app | Name, settings, keys, logs and `hoverspeaks://` links of its own, so it can sit beside H's Hover |
+| Time and cost | A quiet line on a finished task, such as “14 s · 6 steps · $0.004” ([details](docs/usage.md#time-and-cost)) |
+| A repaired click test | Answer boxes cover the whole control, and the generator checks them |
+
+Real voices, local voices, talking over Hover, and text editing outside the apps of
+[Tests/Editing](Tests/Editing/main.swift) are not yet tested on a real Mac.
+
+## Build and run it on your Mac
+
+You need an **Apple Silicon Mac running macOS 14 or later**, Apple's Command Line Tools with a macOS 26 SDK, and an internet
+connection for the first build, which downloads Sparkle and the ElevenLabs command-line tool.
+
+```bash
+xcode-select --install                                   # once: the Command Line Tools
+git clone https://github.com/c1t1zen1/hover-speaks.git
+cd hover-speaks
+scripts/signing.sh                                       # once: a signing identity, so macOS keeps the permissions
+scripts/build.sh --run                                   # build "build/Hover Speaks.app" and open it
+scripts/test.sh                                          # optional: the offline tests
+```
+
+To keep the app, drag `build/Hover Speaks.app` into Applications. It does not update itself: `git pull` and build again.
+More in [development](docs/development.md).
+
+## First start
+
+1. **Terms.** Read what is sent and to whom, and accept. The app does not look at your screen or listen before that. The
+   terms and privacy policy shown are H's, for H's service, which the app uses.
+2. **Permissions.** Allow Accessibility (clicks and typing), Screen Recording (screenshots) and Microphone (your voice).
+   In macOS lists the app is **Hover Speaks**. Reopen it when asked. Camera and Automation are asked only when a task needs them.
+3. **Model.** For H's models, choose **Sign in with H** in **Account** and continue in your browser, or paste a key under **Advanced**.
+   H's models need an [H account](https://platform.hcompany.ai); check H's prices.
+   With [your own server](docs/models.md#your-own-server), choose **Use your own model server** instead: no H account is needed.
+4. **Voice input.** Download the voice model (483 MB, free) to keep your audio on your Mac, or connect ElevenLabs.
+
+**Beside H's Hover.** Both use **⌃H**. Hover Speaks says so when H's Hover is open: quit one of them. Settings and keys are
+not copied from one to the other.
 
 ## Your first task
 
@@ -36,6 +78,14 @@ It starts at the top of the screen; drag it anywhere if it covers something.
 
 Talk or type in English, French or [another language](docs/speech.md#languages), and change from one request to the next:
 there is nothing to set. Hover also supports [background requests](docs/usage.md#working-in-the-background).
+
+## Things you can say
+
+In a note, a message or a field: “change Tuesday to Friday”, “delete the last sentence”, then “undo that”.
+See [changing text and undoing](docs/usage.md#changing-text-and-undoing).
+
+**Settings → Voice** chooses the voice, its speed, how much Hover says and whether you can talk over it. **Settings → Model**
+chooses who runs the model. **Speak Replies** and **Voice** are also in the Hover and Dock menus.
 
 ## Privacy and control
 
@@ -64,7 +114,7 @@ Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keep
   It asks you to pass it, shows “Waiting for you”, and goes on by itself once the page has moved on. It recognises these
   checks in English and in French.
 
-- **Links.** A `hover://run?task=…` link never starts a task by itself: Hover shows everything the link wrote,
+- **Links.** A `hoverspeaks://run?task=…` link never starts a task by itself: Hover shows everything the link wrote,
   says it does not come from you, and runs it only if you click Run.
 
 - **Language.** Hover replies in the language of your request, whatever the language of the screen,
@@ -85,14 +135,16 @@ See [models and endpoints](docs/models.md) for the exact models or to use your o
 
 ## Configuration
 
-Run these from Terminal, then relaunch Hover. Use `defaults delete io.holodive.agent KEY`
+Run these from Terminal, then relaunch Hover Speaks. Use `defaults delete com.c1t1zen.hoverspeaks KEY`
 to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift) for the full list.
 
-| `defaults write io.holodive.agent …` | Default | Purpose |
+| `defaults write com.c1t1zen.hoverspeaks …` | Default | Purpose |
 |---|---|---|
-| `baseURL URL` | H Models API | OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
+| `baseURL URL` | H Models API | Your own OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`), also set in **Settings → Model**. It gets one model, no per-minute limit and no race. Requests and screenshots go there, and to H only with `fallbackToH` |
 | `model NAME` | `holo4-27b-hover` | The Holo 4 model asked first, or the name of a model on your own server |
-| `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
+| `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`). Such a server is treated as your own |
+| `fallbackToH -bool YES` | off | **Use H when my server does not answer**: when it does not answer or replies 404 or 5xx, task steps and most checks go to H for a minute, screen included. Needs an H account |
+| `ownServerTimeout -int S` | `120` | Seconds your server may take before its first words (5 to 3600) |
 | `toolChoice auto\|required` | per server | Override the tool choice |
 | `fallbackModel NAME` | `holo4-27b` | The Holo 4 model asked next, when `model` is at its rate limit or slow to answer |
 | `thinking off\|auto\|task\|on` | `task` | Reasoning before a step. `task`: every step but the first, so the first action stays fast; a request to click something (“click Save”) reasons from the first. `auto`: only after a step that failed or changed nothing. With `auto` and `off`, a report that a check cannot confirm ends the task instead of going back to Holo |
@@ -105,8 +157,13 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `settle -float S` | `1.0` | Max wait for the screen to settle after actions |
 | `settleSustained -bool NO` | on | While waiting for the screen to settle, ignore only what keeps moving (a video, an ad); off, everything that changed in the 0.7 s before an action is ignored, a closing dialog included |
 | `warmRamp -bool NO` | on | Before a task, ramp the connection up with one 512 KB request the server turns down (first request of a task ~0.45 s faster from Europe) |
-| `voiceReplies -bool YES` | off | Speak answers aloud (the mic is muted meanwhile) |
-| `sileroVAD -bool YES` | off | Use the optional Silero model for speech detection |
+| `voiceReplies -bool NO` | on | **Speak Replies**: say answers, questions and errors aloud. The microphone is closed meanwhile, unless you can talk over Hover |
+| `talk quiet\|normal\|chatty` | `normal` | How much Hover says ([what each says](docs/speech.md#how-hover-speaks)) |
+| `voiceEngine apple\|local` | `apple` | The voices asked first; the other kind speaks when the first makes no sound |
+| `voice.apple -dict LANG ID`, `voice.local -dict LANG ID` | best installed | The chosen voice of each kind, by language (`en`, `fr`). A local ID is `model/voice`. Easier in **Settings → Voice** |
+| `speechSpeed -float S` | `1` | How fast Hover speaks, 0.5 to 2. Of the local models, only Kokoro changes speed |
+| `bargeIn -bool YES` | off | Talk over Hover to stop it. Works only on a microphone and speaker where the [echo test](docs/speech.md#talking-over-hover) passed |
+| `sileroVAD -bool NO` | on | Tell speech from music, typing and other sounds with the Silero model that comes with Hover; off, by loudness alone |
 | `smartTurn -bool YES` | off | Use the optional Smart Turn model to time the end of your turn without ElevenLabs |
 | `speechEngine elevenlabs\|gradium\|local\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | Choose the transcription engine in the Speech menu. ElevenLabs Scribe accepts browser sign-in or a key. Removing the selected speech connection restores automatic selection. See [speech options](docs/speech.md). |
 | `whisperURL URL` | `http://127.0.0.1:18004/v1` | The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`) |
@@ -134,8 +191,8 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `hiddenSites -array SITE …` | 69 password, bank, tax and health record sites | Websites whose browser window is left out of every screenshot, subdomains included (also in the menu) |
 | `hidePrivateWindows -bool NO` | on | Leave private browser windows out of every screenshot (also in the menu) |
 | `hideNotifications -bool NO` | on | Leave notifications and desktop widgets out of every screenshot (also in the menu) |
-| `checkForUpdates -bool NO` | on | When Hover opens, then once a day, ask GitHub for a newer version, and install it when Hover quits (also in Settings) |
-| `logLevel off\|metrics\|debug` | `metrics` | Task logs in `~/Library/Logs/Hover/`. `debug`, or **Hover → Record Tasks on This Mac**, also keeps your words, Holo's answers and the screenshots, for 3 days |
+| `prices -dict MODEL "IN,CACHED,OUT"` | H's published prices | Your price for a model, in dollars per million tokens (`"IN,OUT"` if cached input costs the same), for the [cost line](docs/usage.md#time-and-cost) |
+| `logLevel off\|metrics\|debug` | `metrics` | Task logs in `~/Library/Logs/Hover Speaks/`. `debug`, or **Hover → Record Tasks on This Mac**, also keeps your words, Holo's answers and the screenshots, for 3 days |
 
 The `latency` event measures milliseconds from the end of your request to the first action.
 See [speech options](docs/speech.md) for the local voice model, GPU Whisper and speech detection.
@@ -147,6 +204,8 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 
 - Desktop model requests include the request, screenshots of the display under the pointer, relevant
   observations and any matching app preference. A native control label can accompany pointer references.
+- **Where they go.** To the server chosen in **Settings → Model**: H (the default), your own server, or another provider.
+  When your own server fails, nothing goes to H unless you turned on **Use H when my server does not answer**.
 - **Hidden from Holo.** Some windows are cut out of every screenshot on your Mac, before anything is sent, and Holo cannot
   click or type in them. Edit the list in the menu, Hidden from Holo. By default:
   - password managers (Passwords, Keychain Access, 1Password, Bitwarden, LastPass, KeePassXC, MacPass, Keeper, Proton Pass,
@@ -164,18 +223,20 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 - **Background Task…** sends the typed request, available control names and toggle states, completed action
   descriptions and any matching preference to the configured model service. Existing editable values
   are compared locally. No screenshots are taken in this mode. Control labels may contain personal data.
-  On the hosted H service a second, one-token target check can receive the request and control list.
-- **Words said or typed during a task** go to H with the task's request and the app name to be sorted. A question asked
-  then is answered from the task's context and a fresh screenshot.
+  A second, one-token target check can receive the request and control list.
+- **Words said or typed during a task** go to that same server with the task's request and the app name to be sorted. A question
+  asked then is answered from the task's context and a fresh screenshot.
+- **Before a risky action**, the request, the action and a crop of the screen around it go to that same server.
 - **Work in the Background** and one-off background requests send screenshots of the chosen app’s windows, task context
-  and request to the model. Hosted hands-free checks can send the transcript, app name
-  and previous request to H, including words ultimately classified as conversation.
+  and request to the model. Hands-free checks can send the transcript, app name,
+  previous request and Hover's last question to that same server, including words ultimately classified as conversation.
   For a one-off request, the target selection call sends only instructions and the
   current request. Voice prediction can send a desktop observation before a late
   background instruction is heard. Say “in the background” first to avoid this.
 - **Speech.** Parakeet transcribes on your Mac. Gradium and ElevenLabs receive the audio
   the voice filter accepts. Selecting `whisper-gpu` sends that audio to your configured Whisper server.
-- **Updates.** When it opens, then once a day, Hover asks GitHub for its latest version, and downloads it when it is newer. Without an answer, it tries again an hour later. GitHub sees your IP address.
+  What Hover says aloud is spoken by voices on your Mac: no text is sent to a speech service for it.
+- **Updates.** None: Hover Speaks has no update feed and does not ask for newer versions.
 - **Logs.** Task logs stay on your Mac. By default they include timings, command names and errors.
   **Hover → Record Tasks on This Mac** also keeps your words, Holo's answers and the screenshots, for 3 days.
 
@@ -188,11 +249,12 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 |---|---|
 | `Sources/DiveKit/Model` | Holo client (streamed tool calls), Holo tools → commands, credentials, Vault, models and endpoints |
 | `Sources/DiveKit/Audio` | Ears (on-device recognition and endpointing), microphone |
+| `Sources/DiveKit/Speech` | What Hover says aloud, Apple and local voices, the echo test |
 | `Sources/DiveKit/Agent` | Agent (sessions, speculation, work loop), executor, task log |
 | `Sources/DiveKit/Commands`, `Input`, `Screen` | Command parsing, keyboard and pointer input with CGEvent, screen capture with ScreenCaptureKit |
-| `Sources/Hover` | The app: companion, drawings, menus, `hover://` URLs |
+| `Sources/Hover` | The app: companion, drawings, menus, `hoverspeaks://` URLs |
 | `Sources/Hover/Orb` | The orb and what drops from it: sphere, text field, past requests, answers, questions |
-| `Sources/Hover/Setup` | Setup and Settings window: permissions, Vault, shortcuts |
+| `Sources/Hover/Setup` | Setup and Settings window: permissions, Vault, shortcuts, the Hover menu |
 | `Sources/HoverBench` | `hover-bench` |
 | `scripts` | Build, try a change (`dev.sh`), test, DMG (`dmg.sh` and `dmg/`) |
 
@@ -200,4 +262,4 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 
 ---
 
-[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[MIT license](LICENSE), copyright 2026 Hover contributors · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -57,6 +57,9 @@ import Foundation
 
     nonisolated static func inFrench(_ english: String) -> String {
         if let exact = sentences[english] { return exact }
+        if let notes = english.range(of: Notebook.partial) {
+            return inFrench(String(english[..<notes.lowerBound])) + " Voici ce que j’avais trouvé :\n" + english[notes.upperBound...]
+        }
         for (pattern, french) in forms {
             guard let range = english.range(of: pattern, options: .regularExpression), range == english.startIndex..<english.endIndex else { continue }
             let out = english.replacingOccurrences(of: pattern, with: french, options: .regularExpression)
@@ -68,6 +71,8 @@ import Foundation
     }
 
     private nonisolated static let sentences: [String: String] = [
+        "Watching": "Je surveille", Watch.hidden: "Laissez un coin de la fenêtre visible, pour que je puisse la surveiller",
+        "Reacting": "Je réagis à ce qui bouge",
         "Working": "Je m’en occupe", "Waiting for you": "J’ai besoin de vous", "Hearing you…": "Je vous écoute…", "talk to steer": "parlez pour me guider",
         "paused": "en pause", "Cancel": "Annuler", "Now": "Maintenant", "Paste": "Coller", "Run once": "Exécuter une fois",
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
@@ -77,10 +82,12 @@ import Foundation
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
         "You pressed Esc twice.": "Vous avez appuyé deux fois sur Échap.", "You pressed ⌘⇧.": "Vous avez appuyé sur ⌘⇧.",
         "Stopped from the Dock.": "Arrêté depuis le Dock.",
-        "Stopped from the menu.": "Arrêté depuis le menu.", "You said stop.": "Vous avez dit stop.",
+        "Stopped from the menu.": "Arrêté depuis le menu.",
+        "You pressed Stop.": "Vous avez appuyé sur Stop.", "Stop the task": "Arrêter la tâche", "You said stop.": "Vous avez dit stop.",
         "You took the mouse or the keyboard.": "Vous avez repris la souris ou le clavier.",
         "I could not see the screen (Screen Recording may be off for Hover).":
             "Je n’ai pas pu voir l’écran (l’enregistrement de l’écran est peut-être désactivé pour Hover).",
+        "The Mac is locked, so I stopped. Unlock it and ask again.": "Le Mac est verrouillé, je me suis arrêté. Déverrouillez-le et redemandez.",
         "Screen capture unavailable.": "La capture de l’écran n’est pas disponible.",
         "I kept scrolling through the same views without making progress.": "Je faisais défiler les mêmes pages sans avancer.",
         "I was going round in circles: the same action kept doing nothing on screen.": "Je tournais en rond : la même action ne changeait rien à l’écran.",
@@ -110,6 +117,9 @@ import Foundation
             "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans le Vault.",
         "Holo is busy (requests-per-minute limit). Try again in a moment.": "Holo est occupé (limite de requêtes par minute). Réessayez dans un instant.",
         "Holo is busy (rate limit). Try again in a moment.": "Holo est occupé (limite de requêtes). Réessayez dans un instant.",
+        Agent.ownSlowModel: "En attente de votre serveur de modèle…", Agent.usingH: "Votre serveur ne répond pas. J’utilise H…",
+        "Your model server’s address is not valid. Check it in Settings, Model.":
+            "L’adresse de votre serveur de modèle n’est pas valide. Vérifiez-la dans Réglages, Model.",
         "The H API key was refused.": "La clé d’API de H a été refusée.",
         "This H account doesn’t have access to H Models.": "Ce compte H n’a pas accès à H Models.",
         "H’s server is unavailable right now. Try again in a moment.": "Le serveur de H n’est pas disponible. Réessayez dans un instant.",
@@ -151,6 +161,19 @@ import Foundation
         ),
         (#"((?:I couldn't confirm|I'm not sure)[\s\S]+?) I think this is the result: ([\s\S]+)"#, "$1 Je pense que le résultat est : $2"),
         (#"The background task in (.+) failed: ([\s\S]+)"#, "La tâche en arrière-plan dans $1 a échoué : $2"),
+        (#"Your model server at (\S+) did not answer\."#, "Votre serveur de modèle à $1 n’a pas répondu."),
+        (#"Your model server at (\S+) did not answer within (\d+) seconds\."#, "Votre serveur de modèle à $1 n’a pas répondu en $2 secondes."),
+        (#"Your model server at (\S+) refused the key\."#, "Votre serveur de modèle à $1 a refusé la clé."),
+        (
+            #"Your model server at (\S+) does not have this model or address \(404\)\."#,
+            "Votre serveur de modèle à $1 n’a pas ce modèle ou cette adresse (404)."
+        ),
+        (#"Your model server at (\S+) had an error \((\d+)\)\."#, "Votre serveur de modèle à $1 a eu une erreur ($2)."),
+        (#"Your model server at (\S+) refused the request \((\d+)\): ([\s\S]*)"#, "Votre serveur de modèle à $1 a refusé la demande ($2) : $3"),
+        (
+            #"Your model server at (\S+) uses http\. Hover only does that on this Mac or your network: use https\."#,
+            "Votre serveur de modèle à $1 utilise http. Hover ne le fait que sur ce Mac ou votre réseau : utilisez https."
+        ),
         (#"(.+) is open\."#, "$1 est ouvert."),
     ]
 }

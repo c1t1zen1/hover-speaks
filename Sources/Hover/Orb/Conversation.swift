@@ -11,6 +11,8 @@ struct Activity {
     var failed = false
     /// The outcome is an answer: worth reading again once something else is asked.
     var answered = false
+    /// What the finished task took: "14 s · 6 steps · $0.004".
+    var cost: String?
 }
 
 /// The request in progress or the last one, and the answers before it. Never written to disk.

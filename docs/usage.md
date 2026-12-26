@@ -1,19 +1,18 @@
-# Using Hover
+# Using Hover Speaks
 
-[Hover](../README.md) · [Speech options](speech.md) · [Developer guide](development.md)
+[Hover Speaks](../README.md) · [Speech options](speech.md) · [Developer guide](development.md)
 
 ## First launch
 
-[Hover](https://github.com/hcompai/hover/releases/latest) requires an Apple Silicon Mac running macOS 14 or later.
+In this guide “Hover” means Hover Speaks. It requires an Apple Silicon Mac running macOS 14 or later.
 
-1. Drag Hover into Applications if you installed from the DMG. The app is signed by H and
-   notarized by Apple; confirm if macOS says that it was downloaded from the internet.
+1. [Build it on your Mac](../README.md#build-and-run-it-on-your-mac). There is no download.
 2. In **Privacy**, read what Hover sends and how long it is kept, and accept the terms.
    Hover does not look at your screen or listen before that.
    Then, in **Permissions**, grant Accessibility for clicks and typing, Screen Recording for screen
    capture, and Microphone for voice input. Drag Hover from the setup card into the
    corresponding list if needed. Reopen Hover to apply Screen Recording.
-3. Choose **Account → Sign in with H**.
+3. Choose **Account → Sign in with H** (or [use your own model server](models.md#your-own-server), with no H account).
    Continue with Google in your browser and return to Hover. The app creates a dedicated
    key for your H organization and saves it on your Mac. Choose **Continue**.
 4. In **Voice**, choose **Download** to keep your audio on your Mac: the model is free, needs no account, takes 483 MB and
@@ -22,7 +21,8 @@
    is **Open Hover**: type with ⌃⌘H until Hover says that you can talk.
 
 Return to **Hover → Settings…** with **⌘,** to review permissions, keys and shortcuts.
-From any app, click Hover’s arrow at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
+**Advanced**, in the same window, has every option and command of the Hover menu.
+From any app, click Hover’s icon at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
 If the orb asks you to sign in, click it to open **Vault**.
 
 ### Managing your H connection
@@ -33,32 +33,51 @@ If the orb asks you to sign in, click it to open **Vault**.
   If H can’t be reached at all, Hover says so.
 - When Holo has not answered after ten seconds, or turns a request down because it is too busy, the orb says so while Hover
   waits. If no answer comes, Hover stops and asks you to try again in a moment.
-- Keys are in `~/Library/Application Support/io.holodive.agent/vault.sealed`, encrypted for this Mac. Only your macOS
+- Keys are in `~/Library/Application Support/com.c1t1zen.hoverspeaks/vault.sealed`, encrypted for this Mac. Only your macOS
   user can read the file.
   To enter a key yourself, choose **Advanced**, paste the key and click **Save**.
 - If your organization restricts key creation or H cannot determine which organization to use,
   choose **Advanced** and use a key from the right organization.
 - **Disconnect** removes the key from this Mac. To revoke the key on H too, use
-  [Manage keys](https://platform.hcompany.ai/settings/api-keys). Keys created by the app start with `Hover - `.
+  [Manage keys](https://platform.hcompany.ai/settings/api-keys). Keys created by the app start with `Hover Speaks - `.
   An environment key remains available until you remove it from its source.
 
 ### Uninstalling
 
-Choose **Hover → Uninstall Hover…**. It deletes your keys, settings, app preferences, logs and the voice model, removes
-Hover's permissions and moves the app to the Trash. If you only drag Hover to the Trash, they stay on your Mac.
+Choose **Hover Speaks → Uninstall Hover Speaks…**. It deletes its keys, settings, app preferences and logs, removes its
+permissions and moves it to the Trash. The downloaded voice model is deleted too, unless H's Hover is on this Mac, since
+both use it. Nothing else of H's Hover is touched. If you only drag the app to the Trash, its files stay on your Mac.
+
+### Beside H's Hover
+
+The two apps have their own settings, keys, logs and links (`hoverspeaks://` here, `hover://` for H's). Nothing is copied
+between them. Both use ⌃H, ⌃⌘H and ⌘⇧.: run one at a time. Hover Speaks says so once when H's Hover is open.
 
 ### Updates
 
-Hover updates itself. It asks GitHub for the latest version when it opens, then once a day, and downloads it in the background.
-Without an answer, it tries again an hour later.
-The new version is installed when you quit Hover. To have it at once, choose **Restart to Update** in the Hover menu, under
-Hover’s arrow in the menu bar, or in **Settings… → Permissions**. Hover never restarts on its own.
+Hover Speaks does not update itself. To update, run `git pull` in your copy of the source, then `scripts/build.sh --run`.
 
-**Check for Updates…**, in the same menus, asks right away. To stop the daily check and the downloads, turn off
-**Automatic updates** in **Settings… → Permissions**.
+## Time and cost
 
-Hover installs only a version signed by H. Up to 0.1.6, it cannot update itself: download
-[the latest version](https://github.com/hcompai/hover/releases/latest) once, quit Hover and drag the new one into Applications.
+A finished task shows one quiet line under its answer and in the list of past requests: “14 s · 6 steps · $0.004”. It is in
+French when the task was. It counts every model call made for the task, checks and dropped guesses included, from the
+tokens the server reported. It does not count speech services.
+
+| It says | It means |
+| --- | --- |
+| `$0.004` | The reported tokens at a known price: H's published prices as checked on 25 December 2026, or your own |
+| `at least $0.004` | A call ended without saying what it used |
+| `12k tokens` | No price is known for the model, so none is guessed. H publishes none for `holo4-27b-hover`, the default |
+| `free on your server` | The model runs on this Mac or your network (a private address or a local name) |
+| `cost unknown` | No call reported its use |
+
+To set a price, in dollars per million tokens (input, cached input, output):
+
+```bash
+defaults write com.c1t1zen.hoverspeaks prices -dict holo4-27b-hover "0.40,0.04,3.00"   # example figures
+```
+
+The figure is an estimate: your provider's bill is what counts. The task log keeps the totals as numbers.
 
 ## Keyboard and voice
 
@@ -67,13 +86,14 @@ Hover installs only a version signed by H. Up to 0.1.6, it cannot update itself:
 | ⌃H or ⌃⌥V | Toggle listening. Pause to send each request. |
 | A click on the Dock icon | Start listening |
 | ⌃⌘H | Open the text field |
-| ⌘⇧. or Esc twice | Stop a task |
+| ⌘⇧. or Esc twice | Stop a task, and listening |
 
 ⌘⇧. is ⌘ and ⇧ with the key that types “.” on your keyboard layout; on a French keyboard, the key marked “;” and “.”.
 Hover follows a change of layout. While a task runs, the place of “.” on a US keyboard works too.
 
 Rest the pointer on the orb: it opens on the microphone, with its shortcut, and on a small text field. Click the field to
-type; it grows with what you write. Drag the orb anywhere: what hangs from it follows, and it opens upwards in the lower half of the
+type; it grows with what you write. While a task runs, a square at the end stops it; with the microphone on, Hover goes on
+listening. Drag the orb anywhere: what hangs from it follows, and it opens upwards in the lower half of the
 screen.
 
 The orb says one thing at a time: nothing when Hover is off, “Listening”, “Working”, “Paused” while you use
@@ -81,7 +101,7 @@ the trackpad, the mouse or the keys, or “Waiting for you” when Hover has ask
 answer. With the microphone off, the text field opens again once the question is written: type your answer and press Return. If you have typed or clicked in another app since your request,
 the field leaves the keyboard there: click it or press ⌃⌘H to answer. **Hover → Show Live Captions** shows each word heard and each step instead.
 
-Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar’s arrow. Correct a running task by saying “No, the other window”
+Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar icon. Correct a running task by saying “No, the other window”
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
 carries on. Moving the pointer, scrolling, clicking or typing pauses it (below). Check the result before retrying an edit.
 
@@ -97,9 +117,9 @@ afterwards; it never ticks the box for you.
 
 Your hand pauses the task. Moving the pointer, scrolling, clicking or typing stops Hover at once: a drag is dropped where
 it is, a text stops where it is, no key or button stays down. The orb shows “Paused”. Two seconds after your last movement, Hover looks at the screen again and goes
-on. A question before a risky action is never answered by a pause. Press Esc twice to stop for good. A hand that rests
+on. While a password field has the focus it waits longer, up to a minute. A question before a risky action is never answered by a pause. Press Esc twice, or the square on the orb, to stop for good. A hand that rests
 on the trackpad does not pause anything. Background work, which leaves you the pointer, does not pause.
-To have your input only delay the next action instead, run `defaults write io.holodive.agent touchPauses off` and start a new task.
+To have your input only delay the next action instead, run `defaults write com.c1t1zen.hoverspeaks touchPauses off` and start a new task.
 
 Say “Set the volume to 30%”, “A bit louder” or “Mute the sound”: Hover changes the Mac’s volume directly, without opening
 Control Center, and says the level it reads back. If the volume of your screen or audio interface can only be changed
@@ -108,6 +128,28 @@ on the device, Hover tells you so.
 Hover replies in the language of your request and can draft or translate text in another one. Go from French to
 English and back as you like: there is nothing to set. See [Languages](speech.md#languages) for what each
 speech engine hears, and [Speech options](speech.md) for the engines and hands-free checks.
+
+## Changing text and undoing
+
+With the cursor in a note, a message or a field of the app in front, say or type what to change:
+
+- “change Tuesday to Friday”
+- “delete the last sentence”
+- “add ‘and Ana’ after Paul”
+
+Hover finds the words in the text, replaces only those, and reads the text back before it says it is done. If the words
+are there more than once, nothing changes until it knows which you mean; it may ask you. It does not edit terminals or
+password fields, and some apps do not let it select words.
+
+“Undo that” takes back Hover's last change, within [limits](guardrails.md#taking-back-a-change).
+
+Editing in other apps than those in [Tests/Editing](../Tests/Editing/main.swift) is not yet tested on a real Mac.
+
+## Settings and spoken replies
+
+**Settings → Voice**: the voice, its speed, how much Hover says, and talking over it ([how Hover speaks](speech.md#how-hover-speaks)).
+**Settings → Model**: H, your own server or another provider ([models](models.md)). The Hover and Dock menus have
+**Speak Replies** and **Voice**.
 
 ## Working in the background
 
@@ -237,10 +279,31 @@ come to the front. Large or custom interfaces may be unsupported.
 
 Use **App Preferences…** to save a short presentation preference for one running app. Clear the
 field and save to delete it. Notes are local plain text under
-`~/Library/Application Support/Hover/AppPreferences/` and accompany model requests for the
+`~/Library/Application Support/Hover Speaks/AppPreferences/` and accompany model requests for the
 matching app. Leave private information out. Hover only saves notes that you enter.
 
 See [the repeatable native and model checks](../bench/hybrid/README.md) for measurements and limits.
+
+## Things that move by themselves
+
+**Waiting.** Ask Hover to do something when a download, an export or a build ends. It watches that part of the
+window on your Mac, for up to an hour, without calling Holo, and goes on when the text appears or the
+movement stops. You can work in another app meanwhile: Hover looks at the watched window by itself, even
+partly behind others or moved, and reads its text when it is done. Leave a corner of it visible: browsers and other apps stop
+drawing a window that is entirely covered, so nobody can tell what goes on in it. Hover then says so, and goes on
+when a corner shows again. The same goes for a window that is minimized or on another desktop. In a browser, keep the same tab in front.
+
+**Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
+key: about a second per look. It points at the things that matter and writes a few lines of code once, then
+your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
+([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+
+It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
+
+It presses only the arrows, space, and W A S D, plus Return to start. It stops as soon as you touch the mouse
+or the keyboard, speak, or open another app, when a text field takes the focus, when nothing moves any more,
+or after five minutes at most. It follows things by their colour: a photo, a 3D scene or a thing of the same
+colour as its background are out of reach.
 
 ## Multi-step requests and verification
 

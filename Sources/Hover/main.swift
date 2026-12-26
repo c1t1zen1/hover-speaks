@@ -14,6 +14,8 @@ import DiveKit
     var stopHotKeys: [UInt32: EventHotKeyRef] = [:]
     var voiceHotKey: EventHotKeyRef?
     var talkHotKey: EventHotKeyRef?
+    var talkKeyTaken = false
+    var toldAboutShortcut = false
     var hotKey: EventHotKeyRef?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -22,7 +24,10 @@ import DiveKit
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
-    func applicationWillTerminate(_ notification: Notification) { SystemCursor.hidden = false }
+    func applicationWillTerminate(_ notification: Notification) {
+        SystemCursor.hidden = false
+        LocalVoices.shared.stop()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One Hover at a time: a second copy opens the first again, as a click on its Dock icon does, and quits.
@@ -37,6 +42,7 @@ import DiveKit
             return
         }
         NSApp.setActivationPolicy(.regular)  // a Dock app
+        wireVoice()
         // `-setupOnly YES`: only the setup window (to try it next to a running Hover).
         if Preferences.setupOnly {
             buildMenu()
@@ -83,6 +89,10 @@ import DiveKit
             }
         }
         answerBubble.onWritten = { [weak self] in self?.openForReply() }
+        agent.onCost = { [weak self] line in
+            self?.answerBubble.note(line)
+            self?.record { $0.cost = line }
+        }
         agent.onUserSpeech = { [weak self] speaking in
             guard let self, self.agent.voiceActive else { return }
             self.userSpeech(speaking)
@@ -100,14 +110,16 @@ import DiveKit
         }
         // While the H key is missing, the orb opens on nothing and a click on it opens the Vault. The list it opens holds the
         // question too: the bubble can go.
-        orb.isReady = { Credentials.holoKey() != nil }
+        orb.isReady = { HoloClient.clientKey != nil }
         orb.onOrbClick = { [weak self] in
             if let self, self.question { self.question = false; self.answerBubble.dismiss(); self.settle() }
-            guard Credentials.holoKey() == nil else { return false }
+            guard HoloClient.clientKey == nil else { return false }
             SetupWindowController.shared.showSettings(tab: .vault)
             return true
         }
         orb.onMic = { [weak self] in self?.toggleVoice() }
+        orb.canStop = { [weak self] in self?.agent.hasTask ?? false }
+        orb.onStop = { [weak self] in self?.stopAlone("Stopped with the button") }
         orb.onQuit = { NSApp.terminate(nil) }
         orb.onMenu = { [weak self] in
             let menu = NSMenu()
@@ -135,6 +147,7 @@ import DiveKit
             await self?.confirm.review(question, title: "Paste a secret?", accept: "Paste") ?? false
         }
         // An action that needs the user's yes: the orb asks, and a ring stays where it will happen.
+        confirm.silences = { [weak self] event in self?.agent.silences(event) ?? false }
         agent.asks.onChange = { [weak self] question in
             guard let self else { return }
             guard let question else {
@@ -153,13 +166,14 @@ import DiveKit
         // While a task runs, typing steers it instead of starting over.
         orb.onSubmit = { [weak self] text in
             guard let self, self.termsAccepted() else { return }
-            if Credentials.holoKey() == nil {
+            if HoloClient.clientKey == nil {
                 SetupWindowController.shared.showSettings(tab: .vault)
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
             }
             if self.agent.running { self.agent.steer(text) } else { self.agent.start(text) }
         }
+        agent.speaksAloud = true
         prepare()  // open the connection to Holo now, not on the first request
         chooseServer()
         // Load the voice model now, so the first ⌃H hears at once.
@@ -167,10 +181,15 @@ import DiveKit
         buildMenu()
         menuBarIcon = MenuBarIcon { [weak self] in self?.menuBarLines() ?? [] }
         registerHotKey()
+        watchForOtherHover()
         DispatchQueue.global(qos: .utility).async { TaskLog.eraseOldRecordings() }
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onModelChanged = { [weak self] in
+            self?.agent.modelChanged()
+            self?.chooseServer()
+        }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
         }
@@ -202,7 +221,7 @@ import DiveKit
             setup.showSettings(tab: .permissions)
         }
         // The widget says what is missing until it is set.
-        if Credentials.holoKey() == nil {
+        if HoloClient.clientKey == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
         }
         NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
@@ -401,7 +420,7 @@ import DiveKit
     static let stopReasons: [String: String] = [
         "Escape pressed twice": "You pressed Esc twice.", "Stop shortcut pressed": "You pressed ⌘⇧.",
         "Stopped from the Dock": "Stopped from the Dock.",
-        "Stopped from the menu": "Stopped from the menu.", "Stopped": "You said stop.",
+        "Stopped from the menu": "Stopped from the menu.", "Stopped with the button": "You pressed Stop.", "Stopped": "You said stop.",
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
     ]
 
@@ -590,7 +609,7 @@ import DiveKit
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let app = NSMenu()
-        app.addItem(withTitle: "About Hover", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About \(AppIdentity.name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         if Updater.available { app.addItem(withTitle: updateTitle, action: #selector(update), keyEquivalent: "") }
         app.addItem(.separator())
         app.addItem(withTitle: "Type a Request", action: #selector(openBar), keyEquivalent: "n")
@@ -603,29 +622,11 @@ import DiveKit
         let recording = app.addItem(withTitle: "Record Tasks on This Mac", action: #selector(toggleRecording), keyEquivalent: "")
         recording.state = TaskLog.level == .debug ? .on : .off
         app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        let sens = NSMenuItem(title: "Voice Sensitivity", action: nil, keyEquivalent: "")
-        let sensMenu = NSMenu()
-        for (level, title) in [
-            (VoiceGate.Sensitivity.low, "Low: only a clear voice close by"),
-            (.medium, "Medium"),
-            (.high, "High: soft voice, quiet room"),
-        ] {
-            let item = NSMenuItem(title: title, action: #selector(setSensitivity(_:)), keyEquivalent: "")
-            item.representedObject = level.rawValue
-            item.target = self
-            item.state = VoiceGate.Sensitivity.current == level ? .on : .off
-            sensMenu.addItem(item)
-        }
-        sensMenu.addItem(.separator())
-        let relearn = NSMenuItem(title: "Relearn My Voice Level", action: #selector(relearnVoice), keyEquivalent: "")
-        relearn.target = self
-        sensMenu.addItem(relearn)
-        sens.submenu = sensMenu
         let speechItem = NSMenuItem(title: "Speech", action: nil, keyEquivalent: "")
         speechItem.submenu = speechMenu()
         app.addItem(.separator())
         app.addItem(speechItem)
-        app.addItem(sens)
+        for item in voiceItems() { app.addItem(item) }
         let input = NSMenuItem(title: "Spoken Input", action: nil, keyEquivalent: "")
         let languages = NSMenu(title: input.title)
         for (code, title) in [("", "Automatic")] + SpokenLanguage.all {
@@ -652,14 +653,15 @@ import DiveKit
         hidden.submenu = hiddenMenu()
         app.addItem(hidden)
         app.addItem(.separator())
-        app.addItem(withTitle: "Uninstall Hover…", action: #selector(uninstallHover), keyEquivalent: "")
+        app.addItem(withTitle: "Uninstall \(AppIdentity.name)…", action: #selector(uninstallHover), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Hover", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit Hover", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Hide \(AppIdentity.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit \(AppIdentity.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for i in app.items where i.action.map({ !["orderFrontStandardAboutPanel:", "hide:", "terminate:"].contains(NSStringFromSelector($0)) }) ?? false {
             i.target = self
         }
         appItem.submenu = app
+        SetupWindowController.shared.model.menu = app.items
         // Edit menu so ⌘V/⌘A work in the request field.
         let editItem = NSMenuItem(); main.addItem(editItem)
         let edit = NSMenu(title: "Edit")
@@ -693,8 +695,71 @@ import DiveKit
         speech.submenu = speechMenu()
         menu.addItem(.separator())
         menu.addItem(speech)
+        for item in voiceItems() { menu.addItem(item) }
         return menu
     }
+
+    // MARK: spoken replies
+
+    private var voiceSettings: VoiceSettings { SetupWindowController.shared.model.voice }
+
+    /// What the Voice page and the menus change reaches the running agent at once.
+    private func wireVoice() {
+        voiceSettings.onReplies = { [weak self] on in
+            self?.agent.setVoiceReplies(on)
+            self?.buildMenu()
+        }
+        voiceSettings.onChange = { [weak self] in
+            self?.agent.voiceChanged()
+            self?.buildMenu()
+        }
+        voiceSettings.microphoneOpen = { [weak self] in self?.agent.voiceActive ?? false }
+        voiceSettings.taskRunning = { [weak self] in self?.agent.running ?? false }
+        voiceSettings.refresh()
+    }
+
+    func speakRepliesItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Speak Replies", action: #selector(toggleSpeakReplies), keyEquivalent: "")
+        item.target = self
+        item.state = Preferences.voiceReplies ? .on : .off
+        return item
+    }
+
+    private func voiceItems() -> [NSMenuItem] {
+        let voice = NSMenuItem(title: "Voice", action: nil, keyEquivalent: "")
+        voice.submenu = voiceMenu()
+        return [speakRepliesItem(), voice]
+    }
+
+    /// How much Hover says, the voices of the language, and the page with the rest.
+    private func voiceMenu() -> NSMenu {
+        let menu = NSMenu(title: "Voice")
+        func add(_ title: String, _ action: Selector, _ value: Any?, on: Bool) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = on ? .on : .off
+            menu.addItem(item)
+        }
+        for talk in Talk.allCases { add(VoiceList.title(talk), #selector(setTalk(_:)), talk.rawValue, on: voiceSettings.talk == talk) }
+        menu.addItem(.separator())
+        let chosen = voiceSettings.chosen
+        add("Automatic", #selector(setVoiceChoice(_:)), nil, on: chosen == nil)
+        for voice in VoiceList.menu(voiceSettings.groups, chosen: chosen) {
+            add(VoiceList.menuTitle(voice), #selector(setVoiceChoice(_:)), voice, on: chosen == voice)
+        }
+        menu.addItem(.separator())
+        add("Voice Settings…", #selector(openVoiceSettings), nil, on: false)
+        return menu
+    }
+
+    @objc func toggleSpeakReplies() { voiceSettings.setReplies(!Preferences.voiceReplies) }
+    @objc func setTalk(_ sender: NSMenuItem) {
+        guard let talk = (sender.representedObject as? String).flatMap(Talk.init) else { return }
+        voiceSettings.setTalk(talk)
+    }
+    @objc func setVoiceChoice(_ sender: NSMenuItem) { voiceSettings.choose(sender.representedObject as? SpeechVoice) }
+    @objc func openVoiceSettings() { SetupWindowController.shared.showSettings(tab: .voice) }
 
     /// The speech-to-text engines this Mac can use: the cloud ones once connected, the default first, Parakeet on this Mac, and
     /// the GPU Whisper pod once its address is set (`whisperURL`).
@@ -738,14 +803,6 @@ import DiveKit
         orb.say("Speech: \(sender.title)", quiet: true, hold: 3)
     }
 
-    @objc func setSensitivity(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String else { return }
-        Preferences.voiceSensitivity = raw
-        agent.retuneVoice()
-        buildMenu()
-        orb.say("Voice sensitivity: \(raw)", quiet: true, hold: 3)
-    }
-
     @objc func setSpokenInput(_ sender: NSMenuItem) {
         guard let code = sender.representedObject as? String, code != SpokenLanguage.chosen ?? "" else { return }
         if agent.voiceActive { confirm.finish(false); agent.stop("Spoken input changed") }
@@ -764,24 +821,23 @@ import DiveKit
             quiet: true, hold: 3)
     }
 
-    @objc func relearnVoice() {
-        Preferences.forgetVoiceLevels()
-        agent.retuneVoice()
-        orb.say("Holo will relearn your voice", quiet: true, hold: 3)
-    }
-
     @objc func stopFromDock() { confirm.finish(false); agent.stop("Stopped from the Dock") }
     @objc func clearInk() { ink.handle(.clear(id: nil)) }
 
     @objc func openBar() { orb.type() }
     @objc func stopTask() { confirm.finish(false); agent.stop("Stopped from the menu") }
+    @objc func stopTaskAlone() { stopAlone("Stopped from the menu") }
+    /// With the microphone on, Hover goes on listening.
+    private func stopAlone(_ reason: String) { confirm.finish(false); agent.stopTask(reason) }
     @objc func stopFromShortcut() { confirm.finish(false); agent.stop("Stop shortcut pressed") }
 
     private func prepare() { if Terms.accepted { agent.prepare() } }
 
     /// Asks again at each launch which of H's servers takes the key: the access of an account can change.
     private func chooseServer() {
-        guard Terms.accepted, let key = Credentials.holoKey() else { return }
+        // With a server of the user's own and no leave to use H, H is not asked anything.
+        let server = ModelServer.current
+        guard Terms.accepted, !server.isOwn || server.fallbackToH, let key = Credentials.holoKey() else { return }
         Task { if await HServer.choose(key: key) { prepare() } }
     }
 
@@ -811,7 +867,17 @@ import DiveKit
     }
 
     /// The terms come first, then the choice of a voice.
-    private func canListen() -> Bool { termsAccepted() && voiceChosen() }
+    private func canListen() -> Bool { termsAccepted() && voiceChosen() && speakerFree() }
+
+    /// A sample or the echo test would be heard as a request.
+    private func speakerFree() -> Bool {
+        guard voiceSettings.echo != .running else {
+            orb.say("The echo test is running", quiet: true, hold: 3)
+            return false
+        }
+        voiceSettings.stopSample()
+        return true
+    }
 
     /// Whether something can hear the user; otherwise opens the Vault, where they choose what does.
     private func voiceChosen() -> Bool {
@@ -908,33 +974,34 @@ import DiveKit
             UInt32(kVK_ANSI_V), UInt32(controlKey | optionKey),
             EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &voiceHotKey)
         // ⌃H: start listening; each sentence goes when you pause; ⌃H again closes the microphone.
-        RegisterEventHotKey(
-            UInt32(kVK_ANSI_H), UInt32(controlKey),
-            EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &talkHotKey)
+        talkKeyTaken =
+            RegisterEventHotKey(
+                UInt32(kVK_ANSI_H), UInt32(controlKey),
+                EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &talkHotKey) != noErr
     }
 
     @objc private func layoutChanged() { listenForStop() }
 
-    // MARK: hover:// URLs
+    // MARK: hoverspeaks:// URLs
     //
     // Any web page or app can open these, so by default they can only open the request field,
     // offer a task the user reviews first (`LinkReview`) or stop a task.
-    // Scripting and tests opt in with: defaults write io.holodive.agent allowURLControl -bool YES
-    //   hover://run?task=…     start a task (default: show it for review first)
-    //   hover://exec?lines=…   run command lines without a model
-    //   hover://steer?text=…   tell the running task something
-    //   hover://voice          start a voice session
-    //   hover://resume         continue the last stopped task
-    //   hover://snapshot       debug screenshot including Hover's overlays
-    //   hover://preview        play made-up steps; hover://details, hover://orbdebug: the list under the orb
-    //   hover://composer       open / close the request field
-    //   hover://permissions    write what macOS grants to a local file
-    //   hover://stop
-    // Links written before the app was renamed (holoprime://) work the same.
+    // Scripting and tests opt in with: defaults write com.c1t1zen.hoverspeaks allowURLControl -bool YES
+    //   hoverspeaks://run?task=…     start a task (default: show it for review first)
+    //   hoverspeaks://exec?lines=…   run command lines without a model
+    //   hoverspeaks://steer?text=…   tell the running task something
+    //   hoverspeaks://voice          start a voice session
+    //   hoverspeaks://resume         continue the last stopped task
+    //   hoverspeaks://snapshot       debug screenshot including Hover's overlays
+    //   hoverspeaks://preview        play made-up steps; hoverspeaks://details, hoverspeaks://orbdebug: the list under the orb
+    //   hoverspeaks://composer       open / close the request field
+    //   hoverspeaks://permissions    write what macOS grants to a local file
+    //   hoverspeaks://stop
+    // Only these: `hover://` and `holoprime://` belong to H's Hover.
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-            let url = URLComponents(string: raw), ["hover", "holoprime"].contains(url.scheme)
+            let url = URLComponents(string: raw), url.scheme == AppIdentity.scheme
         else { return }
         let value = { (name: String) in url.queryItems?.first { $0.name == name }?.value }
         let scripting = Preferences.allowURLControl
@@ -1033,7 +1100,6 @@ MainActor.assumeIsolated {
         SetupSnapshot.render(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         exit(0)
     }
-    if Bundle.main.bundleIdentifier?.hasSuffix(".preview") != true { FormerName.moveFiles() }
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()

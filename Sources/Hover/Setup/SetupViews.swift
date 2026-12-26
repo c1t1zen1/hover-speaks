@@ -20,7 +20,10 @@ struct SetupRoot: View {
                     switch model.tab {
                     case .permissions: PermissionsPage(model: model, compact: true)
                     case .vault: VaultPage(model: model, compact: true).padding(.vertical, 8)
+                    case .voice: VoicePage(model: model)
+                    case .model: ModelPage(model: model)
                     case .shortcuts: ShortcutsPage()
+                    case .advanced: MenuPage(model: model)
                     }
                 } else {
                     switch model.page {
@@ -86,7 +89,7 @@ struct SetupRoot: View {
                 Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                     .disabled(!model.permissionsReady)
             case .vault:
-                if model.hasHoloKey {
+                if model.hasHoloKey || HoloClient.isSelfHosted {
                     Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                 } else if !model.signingIn {
                     Button("Later") { model.next() }.buttonStyle(LinkButton())
@@ -184,7 +187,7 @@ struct WelcomePage: View {
             // The logo's place: the living cursor rests here between its visits to the button.
             Color.clear.frame(width: 56, height: 56)
                 .anchorPreference(key: WelcomeAnchors.self, value: .bounds) { ["home": $0] }
-            Text("Hover").font(SetupTheme.sans(34, .semibold)).foregroundStyle(p.ink).arrive(0.05)
+            Text(AppIdentity.name).font(SetupTheme.sans(34, .semibold)).foregroundStyle(p.ink).arrive(0.05)
             Text("Talk to your Mac. It listens, looks at your screen\nand does the clicking while you watch.")
                 .font(SetupTheme.sans(15)).foregroundStyle(p.soft).multilineTextAlignment(.center).lineSpacing(3)
                 .arrive(0.1)
@@ -226,7 +229,9 @@ struct TermsPage: View {
         ),
         (
             "laptopcomputer", "On your Mac",
-            "Keys and logs stay here. Logs never include your words or screenshots. Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings."
+            "Keys and logs stay here. Logs never include your words or screenshots."
+                + (Updater.available
+                    ? " Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings." : "")
         ),
     ]
 
@@ -392,12 +397,13 @@ struct VaultPage: View {
     let compact: Bool
     @Environment(\.palette) private var p
     @State private var advanced = false
+    @State private var ownServer = false
 
     var body: some View {
         VStack(spacing: compact ? 12 : 20) {
             if !compact {
                 VStack(spacing: 8) {
-                    HoloCursor(size: 76)
+                    HoverMark(size: 76)
                         .background(RoundedRectangle(cornerRadius: 19, style: .continuous).fill(p.panel))
                         .background(DotGrid().frame(width: 350, height: 128))
                         .padding(.bottom, 12)
@@ -439,6 +445,12 @@ struct VaultPage: View {
                     loginActions
                     loginDetail.multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
+            }
+            if !compact {
+                Button("Use your own model server") { ownServer = true }.buttonStyle(LinkButton())
+                    .sheet(isPresented: $ownServer) {
+                        Themed { ModelPage(model: model, close: { ownServer = false }) }.frame(width: 560, height: 460)
+                    }
             }
             if compact {
                 LocalVoiceCard(model: model)

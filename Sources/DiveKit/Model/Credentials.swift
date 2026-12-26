@@ -25,8 +25,25 @@ public enum Credentials {
         key(["ELEVENLABS_API_KEY", "ELEVEN_API_KEY"], searchFrom: start)
     }
 
-    static func key(_ names: [String], searchFrom start: URL) -> String? {
-        for n in names { if let v = Vault.get(n) { return v } }
+    /// The Vault entry that holds the keys of the user's own servers, one per server (`OwnKeys`).
+    static let ownKeys = "HOLO_BASE_KEYS"
+    private static let environmentBaseKey = Credentials.key(["HOLO_BASE_KEY"], searchFrom: Bundle.main.bundleURL, vault: false)
+
+    /// The key to send to the user's server at `url`, if any. The H key is never one.
+    public static func ownKey(for url: URL) -> String? {
+        OwnKeys.key(
+            for: url, stored: Vault.get(ownKeys), environment: environmentBaseKey,
+            environmentURL: HoloClient.environmentAddress.flatMap(ServerAddress.parse), configured: HoloClient.ownURL)
+    }
+
+    /// Keeps in the Vault the key of the server at `url`; nil or blank removes it. False: it could not be saved.
+    @discardableResult
+    public static func setOwnKey(_ key: String?, for url: URL) -> Bool {
+        Vault.set(ownKeys, OwnKeys.updated(Vault.get(ownKeys), origin: ServerAddress.origin(url), key: key))
+    }
+
+    static func key(_ names: [String], searchFrom start: URL, vault: Bool = true) -> String? {
+        if vault { for n in names { if let v = Vault.get(n) { return v } } }
         let env = ProcessInfo.processInfo.environment
         for n in names { if let v = env[n], !v.isEmpty { return v } }
         var files: [URL] = []

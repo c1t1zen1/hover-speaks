@@ -68,7 +68,7 @@ import Foundation
                         if scenario == .ambiguous { return (Data(#"[{"id":"\#(org)"},{"id":"\#(UUID())"}]"#.utf8), 200) }
                         return (Data((scenario == .owned ? #"[{"id":"\#(org)"}]"# : "[]").utf8), 200)
                     case "POST " + keys:
-                        check(body?["name"]?.hasPrefix("Hover - ") == true, "label the dedicated key")
+                        check(body?["name"]?.hasPrefix("Hover Speaks - ") == true, "label the dedicated key")
                         if scenario == .refused { return (Data(), 403) }
                         if scenario == .cancel { attempt?.cancel() }
                         if scenario == .malformed { return (Data(#"{"id":"\#(id)"}"#.utf8), 201) }

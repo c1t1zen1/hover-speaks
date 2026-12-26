@@ -14,7 +14,7 @@ Downloads pipecat-ai's Smart Turn v3.2 weights (BSD 2-Clause, 32 MB), converts t
 model that takes the last 8 s of 16 kHz audio (Whisper's feature extraction is part of the model),
 checks it against the published recipe on the bench recordings, and writes
 ~/.cache/smart-turn/SmartTurn.mlmodelc. To enable it, run
-`defaults write io.holodive.agent smartTurn -bool YES` and restart Hover.
+`defaults write com.c1t1zen.hoverspeaks smartTurn -bool YES` and restart Hover.
 """
 
 import glob

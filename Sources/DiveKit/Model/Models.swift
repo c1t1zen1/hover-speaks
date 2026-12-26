@@ -25,7 +25,7 @@ public enum HoloModels {
     /// actions: a misread there shows on the next screen, a wrong answer to the user does not.
     static let dense = [main, "holo4-27b"]
 
-    /// Per-model endpoints: `defaults write io.holodive.agent endpoints -dict my-model http://127.0.0.1:8000/v1 …`,
+    /// Per-model endpoints: `defaults write com.c1t1zen.hoverspeaks endpoints -dict my-model http://127.0.0.1:8000/v1 …`,
     /// else `HOLO_ENDPOINTS=my-model=http://…/v1,other=http://…/v1` (environment or `.env.holo`). Read once.
     static let overrides: [String: String] = {
         var out: [String: String] = [:]
@@ -45,22 +45,11 @@ public enum HoloModels {
         return ["api.hcompany.ai", "api.eu.hcompany.ai"].contains(url?.host?.lowercased() ?? "") ? nil : url
     }
 
-    /// Where the H models are: the H Models API, or `HOLO_BASE_URL` / `baseURL` when that names another remote server
-    /// (a local one is a self-hosted model's: H models never go there).
-    static var hostedBase: URL {
-        let b = HoloClient.baseURL
-        return ["127.0.0.1", "localhost", "::1"].contains(b.host ?? "") ? URL(string: HoloClient.defaultBaseURL)! : b
-    }
-
-    /// The profile of a model id. Unknown ids go to the general base URL (`HoloClient.baseURL`) as chat models.
-    public static func profile(_ id: String) -> ModelProfile {
-        let base =
-            overrides[id].flatMap(url)
-            ?? (hosted.contains(id) ? hostedBase : HoloClient.baseURL)
-        // "auto" only on a tunnel to a bare vLLM (its qwen3_coder parser reads the model's own format); the H API
-        // takes "required".
-        let tunnel = ["127.0.0.1", "localhost", "::1"].contains(base.host ?? "")
-        let toolChoice = Preferences.toolChoice ?? (tunnel ? "auto" : "required")
+    /// The profile of a model id: its own endpoint, else the user's server (`server`), else H.
+    public static func profile(_ id: String, server: URL? = ModelServer.current.base) -> ModelProfile {
+        let base = overrides[id].flatMap(url) ?? server ?? URL(string: HoloClient.defaultBaseURL)!
+        // "auto" on this Mac or network (a bare vLLM or llama.cpp reads the model's own format); "required" elsewhere.
+        let toolChoice = Preferences.toolChoice ?? ServerAddress.toolChoice(base)
         return ModelProfile(id: id, title: titles[id] ?? id, baseURL: base, toolChoice: toolChoice)
     }
 }

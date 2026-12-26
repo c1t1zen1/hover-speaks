@@ -24,6 +24,8 @@ import Foundation
     }
 
     public private(set) var question: Question?
+    /// When it was shown: a yes that began before is for something else.
+    private(set) var askedAt: TimeInterval = 0
     /// Shows the question, then takes it away (nil).
     public var onChange: ((Question?) -> Void)?
     /// Answers in place of the user. Only for the self-tests and the benches: the app never sets it.
@@ -39,6 +41,7 @@ import Foundation
                 guard !Task.isCancelled else { c.resume(returning: .no); return }
                 continuation = c
                 self.question = question
+                askedAt = ProcessInfo.processInfo.systemUptime
                 onChange?(question)
             }
         } onCancel: {
@@ -95,7 +98,7 @@ import Foundation
         "no no", "nah", "no stop", "no cancel it", "don t buy it", "no don t buy it", "don t delete it", "no don t delete it", "no don t send it",
         "non non", "non arrete", "non pas ca",
         "never mind", "nevermind", "wait no", "no don t", "non", "non merci", "surtout pas", "annule", "annuler", "non annule", "pas maintenant",
-        "laisse tomber", "ne fais pas ca",
+        "laisse tomber", "ne fais pas ca", "annule ca", "annule cela",
         "n envoie pas", "ne l envoie pas", "no gracias", "cancela", "cancelar", "nao", "nao obrigado", "no grazie", "annulla", "nein", "nein danke",
         "abbrechen", "nee", "nee bedankt",
         "annuleer", "nie", "nie dziekuje", "anuluj", "nej", "nej tack", "avbryt", "nei", "nei takk", "nej tak", "annuller", "いいえ", "いや", "だめ", "やめて", "キャンセル",
@@ -121,8 +124,10 @@ import Foundation
             + "\nA: yes, do exactly that."
             + "\nB: no, do not do it."
             + "\nC: anything else: a change (“yes, but to Paul”), a condition, a question, a doubt, another request, or words that do not answer."
-        guard let p = try? await Decide.choose(prompt, among: ["A", "B", "C"], client: client, pool: pool).p else { return nil }
-        if p["A", default: 0] >= 0.9 { return true }
+        guard let choice = try? await Decide.choose(prompt, among: ["A", "B", "C"], client: client, pool: pool) else { return nil }
+        let p = choice.p
+        // A bare letter cannot show how sure the model is: it can hold an action back, never let one go.
+        if p["A", default: 0] >= 0.9 { return choice.measured ? true : nil }
         return p["B", default: 0] >= 0.5 ? false : nil
     }
 
@@ -133,7 +138,7 @@ import Foundation
     ) async -> (yes: Bool, verdict: Decide.Verdict?) {
         if names(words) { return (true, nil) }
         let verdict = try? await Decide.yes(heard(words, question: question, app: app), client: client, pool: pool)
-        return (verdict.map { $0.yes >= max(0.5, threshold) } ?? false, verdict)
+        return (verdict.map { $0.measured && $0.yes >= max(0.5, threshold) } ?? false, verdict)
     }
 
     /// Hands-free, the microphone hears the whole room: whether this yes is the answer to that question.

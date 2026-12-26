@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 
 /// What is in the field the agent is about to type into.
 ///
@@ -14,12 +15,7 @@ public enum FieldText {
     @MainActor
     public static func prepareReplace(with text: String, input: InputDriver) async -> String? {
         exposeWebContent()
-        let system = AXUIElementCreateSystemWide()
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-            let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
-        else { return nil }
-        let field = element as! AXUIElement
+        guard let field = focusedElement() else { return nil }
         let role = string(field, kAXRoleAttribute) ?? ""
         let subrole = string(field, kAXSubroleAttribute) ?? ""
         let singleLine = ["AXTextField", "AXComboBox", "AXSearchField"].contains(role) || subrole == "AXSearchField"
@@ -38,18 +34,51 @@ public enum FieldText {
         return value
     }
 
+    /// Where Hover last clicked in a page, while nothing since then can have moved the focus.
+    @MainActor static var clicked: CGPoint?
+
+    /// The element that takes the keys. While a page highlights a suggestion under a field, Chrome gives the suggestion, a plain text,
+    /// as the focused element, and says of the field that it has no focus. A text takes no keys: the caret is still in the field Hover
+    /// just clicked. A button or a day of a calendar can really have the focus, so nothing is assumed there.
+    @MainActor static func takesKeys(_ focused: AXUIElement) -> AXUIElement {
+        guard AXRead.string(focused, kAXRoleAttribute) == "AXStaticText", let clicked, let pid = AXRead.pid(focused),
+            let field = AXTarget.element(at: clicked, pid: pid), field.isText, !field.isSecure, field.enabled, field.pid == pid
+        else { return focused }
+        return field.ref
+    }
+
+    @MainActor private static func focusedElement() -> AXUIElement? {
+        AXRead.node(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map(takesKeys)
+    }
+
     /// The focused editable element (field, text area, combo box), if any.
     @MainActor static func focusedField() -> AXUIElement? {
         exposeWebContent()
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-            let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
-        else { return nil }
-        let field = element as! AXUIElement
+        guard let field = focusedElement() else { return nil }
         guard ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(string(field, kAXRoleAttribute) ?? ""),
             string(field, kAXSubroleAttribute) != "AXSecureTextField"
         else { return nil }
         return field
+    }
+
+    /// What has the focus, if macOS says so.
+    @MainActor static func focusedRole() -> String? {
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+            let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
+        else { return nil }
+        return string(element as! AXUIElement, kAXRoleAttribute)
+    }
+
+    /// A password is asked for: secure input is on, and its field has the focus, or macOS does not say what has it. Secure input
+    /// alone proves nothing: a terminal can keep it on all day.
+    @MainActor static func awaitsPassword() -> Bool {
+        guard IsSecureEventInputEnabled() else { return false }
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+            let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
+        else { return true }
+        return string(element as! AXUIElement, kAXSubroleAttribute) == "AXSecureTextField"
     }
 
     /// The focused field holds several lines: return adds one, and submits nothing.
@@ -91,19 +120,54 @@ public enum FieldText {
         return string(field, kAXValueAttribute)
     }
 
-    /// A text being edited right there (the caret is in an editable field or text area that covers `point`):
-    /// clicking it again would only move the caret and lose a selection made with cmd+a.
+    /// The text being edited right there: the keys go to an editable field or text area that covers `point`.
+    @MainActor private static func edited(at point: CGPoint) -> AXUIElement? {
+        guard let field = focusedField(), let frame = Displays.frame(of: field), frame.insetBy(dx: -12, dy: -12).contains(point) else { return nil }
+        return field
+    }
+
     @MainActor
-    public static func editing(at point: CGPoint) -> Bool {
-        exposeWebContent()
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-            let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
-        else { return false }
-        let field = element as! AXUIElement
-        let role = string(field, kAXRoleAttribute) ?? ""
-        guard ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(role), let frame = Displays.frame(of: field) else { return false }
-        return frame.insetBy(dx: -12, dy: -12).contains(point)
+    public static func editing(at point: CGPoint) -> Bool { edited(at: point) != nil }
+
+    /// Whether a write that names this point needs its click (CaretAim). Nil: another place has the keys, so it does.
+    /// `wholeField`: the text replaces all of the field, or goes to its end.
+    @MainActor static func aim(at point: CGPoint, wholeField: Bool) -> CaretAim? {
+        guard let field = edited(at: point) else { return nil }
+        // Typing in a field of one line always replaces it.
+        if wholeField || string(field, kAXRoleAttribute) != kAXTextAreaRole { return CaretAim(wholeField: true) }
+        let selection = selection(in: field)
+        return CaretAim(
+            length: string(field, kAXValueAttribute)?.utf16.count, selection: selection, bounds: selection.flatMap { bounds(of: $0, in: field) })
+    }
+
+    /// What is selected, in UTF-16 units; an empty range is the cursor. Nil: the app does not say.
+    static func selection(in field: AXUIElement) -> NSRange? {
+        guard let raw = AXRead.attr(field, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(raw as! AXValue, .cfRange, &range), range.location >= 0, range.length >= 0 else { return nil }
+        return NSRange(location: range.location, length: range.length)
+    }
+
+    /// Where a part of a text is on the screen. Nil when the app does not say, or says a place outside the field.
+    private static func bounds(of range: NSRange, in field: AXUIElement) -> CGRect? {
+        var asked = CFRange(location: range.location, length: range.length), answer: CFTypeRef?, rect = CGRect.zero
+        guard let parameter = AXValueCreate(.cfRange, &asked),
+            AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString, parameter, &answer) == .success,
+            let answer, CFGetTypeID(answer) == AXValueGetTypeID(), AXValueGetValue(answer as! AXValue, .cgRect, &rect),
+            rect.height > 0, let frame = Displays.frame(of: field), frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: rect.midX, y: rect.midY))
+        else { return nil }
+        return rect
+    }
+
+    /// Some apps move the cursor a moment after a click: a write is checked against the place where it ends up. `before`: where it was.
+    @MainActor static func settleCaret(from before: NSRange?) async throws {
+        var last = focusedField().flatMap(selection)
+        for _ in 0..<8 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            let now = focusedField().flatMap(selection)
+            if now == last, now != before || before == nil { return }
+            last = now
+        }
     }
 
     private static func string(_ e: AXUIElement, _ attribute: String) -> String? {

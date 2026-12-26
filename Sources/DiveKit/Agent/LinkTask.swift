@@ -1,6 +1,6 @@
 import Foundation
 
-/// A task written by a `hover://run` link. Any web page or app can open one, so the user reviews all of it first.
+/// A task written by a `hoverspeaks://run` link. Any web page or app can open one, so the user reviews all of it first.
 public struct LinkTask: Equatable, Sendable {
     /// Short enough for the whole text to be on screen at once.
     public static let limit = 500

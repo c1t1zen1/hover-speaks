@@ -288,6 +288,9 @@ import Foundation
             "click 500,375", "replacetext H Company",
         ]
             && HoloTools.translate(name: "write", args: ["text": " — thanks", "mode": "append"]).lines == ["appendtext  — thanks"]
+            && CommandParser.parse("appendtext  — thanks").map { (try? $0.get()) == .typeAppending(" — thanks") } == true
+            && CommandParser.parse("type very ").map { (try? $0.get()) == .type("very ") } == true
+            && CommandParser.parse("  type: hello").map { (try? $0.get()) == .type("hello") } == true
             && CommandParser.parse("replacetext H Company").map { (try? $0.get()) == .typeReplacing("H Company") } == true,
         "write can replace or append to text already there")
     check(

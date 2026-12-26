@@ -28,10 +28,12 @@ final class ReplyPage: DropPage {
     /// What a press does, for those who cannot click it.
     var action: (() -> Void)? { didSet { setAccessibilityRole(action == nil ? .group : .button) } }
     private var text = "", complete = false, width: CGFloat = 0, dirty = false, told = false
+    private let footnote = NSTextField(labelWithString: "")
 
     init(onClose: @escaping () -> Void) {
         super.init(frame: .zero)
-        addSubview(answer); addSubview(cross)
+        addSubview(answer); addSubview(cross); addSubview(footnote)
+        footnote.font = H.sans(11, 450); footnote.textColor = H.steel; footnote.isHidden = true
         answer.setFrameOrigin(NSPoint(x: Self.left, y: Self.top))
         cross.action = onClose
         setAccessibilityElement(true)
@@ -41,6 +43,8 @@ final class ReplyPage: DropPage {
 
     func write(_ text: String, complete: Bool) { self.text = text; self.complete = complete; dirty = true }
 
+    func note(_ line: String) { footnote.stringValue = line; footnote.isHidden = false; footnote.sizeToFit() }
+
     override func fit(width: CGFloat, room: CGFloat) -> NSSize {
         if dirty || width != self.width {
             // The first word waits for the drop to be out of the orb.
@@ -49,7 +53,10 @@ final class ReplyPage: DropPage {
             setAccessibilityLabel(answer.plain)
         }
         let written = answer.written
-        let size = NSSize(width: max(64, written.width + Self.left + Self.right), height: written.height + 2 * Self.top)
+        let foot: CGFloat = footnote.isHidden ? 0 : 18
+        let wide = max(written.width, footnote.isHidden ? 0 : footnote.frame.width)
+        let size = NSSize(width: max(64, wide + Self.left + Self.right), height: written.height + foot + 2 * Self.top)
+        footnote.setFrameOrigin(NSPoint(x: Self.left - 2, y: Self.top + written.height + 3))
         cross.setFrameOrigin(NSPoint(x: size.width - 9 - cross.frame.width, y: cross.frame.minY))
         return size
     }

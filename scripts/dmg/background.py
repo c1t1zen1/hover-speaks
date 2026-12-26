@@ -1,4 +1,4 @@
-# The DMG window's background: drag Hover into Applications, and how to open it the first time.
+# The DMG window's background: drag Hover Speaks into Applications, and how to open it the first time.
 # Drawn at 2x (1320 x 840) for a 660 x 420 window; H charter: warm ground, Ink words, one Iris arrow.
 import sys
 from PIL import Image, ImageDraw, ImageFont
@@ -27,7 +27,7 @@ def center(text, y, f, fill):
     d.text(((W - w) / 2, y), text, font=f, fill=fill)
 
 
-center("Drag Hover into Applications", 44 * S, font(19, 600), ink)
+center("Drag Hover Speaks into Applications", 44 * S, font(19, 600), ink)
 center("Then open it from Applications or Spotlight.", 74 * S, font(13, 450), soft)
 # Arrow between the two icons (icons at x = 180 and 480, y = 210 in window points).
 y = 210 * S

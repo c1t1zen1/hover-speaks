@@ -2,8 +2,8 @@ import DiveKit
 import Sparkle
 
 /// Keeps Hover up to date with Sparkle: it asks GitHub for the latest version, downloads it, and installs it when Hover quits,
-/// or at once from "Restart to Update". Sparkle refuses an app that is not signed by H like this one.
-/// Only a package has a feed (scripts/build.sh): a build from the source never replaces itself.
+/// or at once from "Restart to Update". Sparkle refuses a download that is not signed like the running app.
+/// Hover Speaks has no update feed: scripts/build.sh adds one only when HOVER_FEED_URL is set, and H's is never used.
 @MainActor final class Updater: NSObject, SPUUpdaterDelegate {
     static let available = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
 

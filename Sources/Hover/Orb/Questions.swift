@@ -7,6 +7,8 @@ import DiveKit
     private let orb: StatusOrb
     private var asked: (drop: Drop, answered: (Bool) -> Void)?
     private var escape: [Any] = []
+    /// Esc first silences Hover while it reads the question aloud (`Agent.silences`): the question stays.
+    var silences: (NSEvent) -> Bool = { _ in false }
 
     init(under orb: StatusOrb) { self.orb = orb }
 
@@ -16,7 +18,8 @@ import DiveKit
         asked = (hang(QuestionPage(question) { [weak self] in self?.finish($0) }), answered)
         // Esc cancels, whichever app has the keyboard.
         let pressed: (NSEvent) -> Void = { [weak self] event in
-            if event.keyCode == 53 { MainActor.assumeIsolated { self?.finish(false) } }
+            guard event.keyCode == 53, !event.isARepeat else { return }
+            MainActor.assumeIsolated { if self?.silences(event) == false { self?.finish(false) } }
         }
         escape = [
             NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: pressed),

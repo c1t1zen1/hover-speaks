@@ -5,8 +5,14 @@ waits: “Send this email to Camille?”, *Click on “Send” in Mail*. There i
 the request already asked for it. Answer by voice, in the text field, or with the buttons under the orb, while a ring marks the target:
 
 - **yes** does that one action, after a check that the window and the target are still the same;
-- **no**, Esc or “stop” cancels it, and Hover does not try another way to do it: if Holo comes back to it, the task ends there;
+- **no**, Esc or “stop” cancels it, and Hover does not try another way to do it: if Holo comes back to it, the task ends there.
+  While Hover is reading the question, Esc only silences it: the question stays;
 - **anything else** (“yes, but to Paul”) is a correction: nothing is done and Hover reads your words.
+
+A spoken **yes** counts only if it began after the question had been read to its end. One that began earlier does nothing,
+and Hover asks once more. A typed yes and the buttons count at any time. Holding the push-to-talk shortcut silences Hover,
+and what you then say counts. Unless [you can talk over Hover](speech.md#talking-over-hover), the microphone is closed
+while it reads, so neither “yes” nor “no” is heard until it has finished.
 
 There is no setting to turn this off.
 
@@ -38,11 +44,15 @@ Every way to act goes through the same check, just before it happens:
 | ⌘Return, ⌘⇧D in a mail | Sends |
 | ⌘Delete, ⌘⇧Delete | Deletes, except in a text, where it removes a line |
 | `write` with Return, or with a line break in a one-line field | As Return in that field |
+| `edit_text` | Like `write`: it goes through the same check. It changes words without Return, and refuses a line break in a one-line field |
 | Menu item | As a click |
 | Drag | Deletes when it ends on the Trash |
 | Address | `tel:`, `facetime:` and meeting links call; `shortcuts:`, `javascript:` and installers run something; `/delete`, `/logout`, `/unsubscribe`… do what they say |
 | Instant command, script | Each line, as above |
 | Background mode | The same. The question names the app, since you are looking at another one |
+
+When Holo's point misses a control, Hover may move the click to the one nearby control its description names. A control
+that sends, deletes or pays is only taken by its exact name.
 
 Several actions in one answer of the model: after a question, the ones that follow are dropped and Holo looks again. The
 check does not depend on which model answers. When the judge has no answer after one retry on another model, Hover asks you. Holo
@@ -59,6 +69,20 @@ Three questions would repeat one you have just answered, and are skipped:
 2. one message, right after your yes to “Shall I send it?”;
 3. the confirmation window that an agreed action opens itself (“Empty the Trash?” → “Are you sure?”), for the same effect, as the very
    next action and within a minute.
+
+## Taking back a change
+
+“Undo that” is about the last thing Hover changed. While a task runs, the words go to the task instead.
+
+| Hover's last change | What “undo that” does |
+| --- | --- |
+| Words it edited or typed in a text it could read, still as it left them | Puts the old words back |
+| Typing it could not read back, deleting, pasting, formatting, or a text changed since | Presses ⌘Z once, in the same app and window, if you have not typed there since |
+| Something sent, deleted, bought, published, a call, or another step you agreed to | Nothing: it says why |
+| A click, an app or page opened, files, spreadsheet cells | Nothing: it says ⌘Z there may |
+| Work in the background | Nothing |
+
+It remembers one change only, until Hover quits. “Cancel” and “annule” alone stop or say no: they do not undo.
 
 ## Places that are yours alone
 

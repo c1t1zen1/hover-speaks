@@ -34,6 +34,10 @@ import Foundation
             && Interjection.decide([.none: 0.6, .correction: 0.4], addressed: sure, aside: 0.7) == .correction
             && Interjection.decide([.none: 0.9, .correction: 0.1], addressed: sure, aside: 0.7) == .none,
         "typed words are dropped only on a confident verdict: \"thanks\" does not restart the step")
+    check(
+        Interjection.keeps(measured: false, handsFree: false) && !Interjection.keeps(measured: true, handsFree: false)
+            && !Interjection.keeps(measured: false, handsFree: true),
+        "a bare letter drops no typed words; talk in the room it may drop")
     let typed = Interjection.prompt("where are you at", task: "book a table", app: "Safari", handsFree: false)
     let heard = Interjection.prompt("where are you at", task: "book a table", app: nil, handsFree: true)
     check(

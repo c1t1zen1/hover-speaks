@@ -1,16 +1,16 @@
 #!/bin/bash
-# Build build/Hover.app.
+# Build "build/Hover Speaks.app".
 #   scripts/build.sh          build + sign
-#   scripts/build.sh --run    also (re)launch; --take quits the Hover of another worktree first
+#   scripts/build.sh --run    also (re)launch; --take quits the Hover Speaks of another worktree first
 #
 # Signs with a stable Apple Development identity: macOS ties the Accessibility and
 # Screen Recording grants to the signature, and ad-hoc signatures change on every build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # HOVER_PREVIEW=1: a build that stays out of the way of the installed app (own bundle id, no
-# hover:// scheme, not registered with Launch Services), to try the setup window or take snapshots.
+# hoverspeaks:// scheme, not registered with Launch Services), to try the setup window or take snapshots.
 PREVIEW="${HOVER_PREVIEW:-}"
-BUNDLE_ID="${HOVER_BUNDLE_ID:-$([ -n "$PREVIEW" ] && echo io.holodive.agent.preview || echo io.holodive.agent)}"
+BUNDLE_ID="${HOVER_BUNDLE_ID:-$([ -n "$PREVIEW" ] && echo com.c1t1zen.hoverspeaks.preview || echo com.c1t1zen.hoverspeaks)}"
 # HOVER_DEBUG=1: a debug build, slower to run but ready in seconds (scripts/dev.sh).
 CONFIG=$([ -n "${HOVER_DEBUG:-}" ] && echo debug || echo release)
 RUN= TAKE=
@@ -24,14 +24,14 @@ if [ -z "${HOVER_NO_REGISTER:-}" ]; then
 fi
 IDENTITY="${HOVER_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')}"
 # Else the local identity from scripts/signing.sh (stable, so grants survive rebuilds).
-LOCAL_KC="$HOME/Library/Keychains/holodive-signing.keychain-db"
+LOCAL_KC="$HOME/Library/Keychains/hover-speaks-signing.keychain-db"
 KC_ARGS=()
 # A worktree without .signing uses the one of the main checkout.
 SIGNING=.signing
 [ -f "$SIGNING/keychain.pass" ] || SIGNING="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')/.signing"
 if [ -z "$IDENTITY" ] && [ -f "$LOCAL_KC" ] && [ -f "$SIGNING/keychain.pass" ]; then
   security unlock-keychain -p "$(cat "$SIGNING/keychain.pass")" "$LOCAL_KC"
-  IDENTITY=$(security find-identity -p codesigning "$LOCAL_KC" | awk '/HoloDive Local Signing/ {print $2; exit}')
+  IDENTITY=$(security find-identity -p codesigning "$LOCAL_KC" | awk '/Hover Speaks Local Signing/ {print $2; exit}')
   [ -n "$IDENTITY" ] && KC_ARGS=(--keychain "$LOCAL_KC")
 fi
 IDENTITY="${IDENTITY:--}"   # fall back to ad-hoc (grants will not survive rebuilds)
@@ -48,18 +48,18 @@ if ! LOG=$(scripts/compile.sh "$CONFIG" 2>&1); then
   echo "build failed" >&2; exit 1
 fi
 [ -x "$BIN" ] || { echo "build failed: no binary" >&2; exit 1; }
-# Where Hover looks for a newer version: only in a build H signs, so a build from the source never replaces itself.
-case "$IDENTITY" in "Developer ID Application"*) FEED=https://github.com/hcompai/hover/releases/latest/download/appcast.xml ;; *) FEED= ;; esac
-FEED=${HOVER_FEED_URL-$FEED}
+# No update feed: H's releases would replace this app with H's. HOVER_FEED_URL sets one of your own.
+FEED=${HOVER_FEED_URL-}
 GIT_REV=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 git diff --quiet HEAD 2>/dev/null || GIT_REV="$GIT_REV-dirty"
 
-APP=build/Hover.app; C=$APP/Contents
+APP="build/Hover Speaks.app"; C="$APP/Contents"
 [ -z "$RUN" ] || scripts/quit.sh $TAKE
 rm -rf "$APP"; mkdir -p "$C/MacOS" "$C/Resources"
-cp "$BIN" "$C/MacOS/Hover"
+# The process has its own name, so that quitting it never quits H's Hover. The Swift module stays Hover.
+cp "$BIN" "$C/MacOS/HoverSpeaks"
 cp Resources/HoverIcon.png "$C/Resources/"
-cp LICENSE THIRD_PARTY_NOTICES.md "$C/Resources/"
+cp LICENSE THIRD_PARTY_NOTICES.md Resources/Credits.rtf "$C/Resources/"
 if [ "${HOVER_NO_ELEVENLABS_CLI:-}" != 1 ]; then
   bash scripts/elevenlabs.sh "$C"
   codesign "${SIGN[@]}" --identifier "$BUNDLE_ID.elevenlabs" "$C/Helpers/elevenlabs"
@@ -68,6 +68,7 @@ scripts/sparkle.sh "$C" >/dev/null
 SPARKLE=$C/Frameworks/Sparkle.framework
 for part in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do codesign "${SIGN[@]}" "$part"; done
 mkdir -p "$C/Resources/Fonts" && cp Resources/Fonts/* "$C/Resources/Fonts/"
+cp -R Resources/SileroVAD.mlmodelc "$C/Resources/"
 mkdir -p "$C/Resources/Legal" && cp Resources/Legal/*.md "$C/Resources/Legal/"
 if [ ! -f build/Hover.icns ] || [ Resources/HoverIcon.png -nt build/Hover.icns ]; then
   rm -rf build/icon.iconset; mkdir -p build/icon.iconset
@@ -83,24 +84,26 @@ cat > "$C/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-  <key>CFBundleExecutable</key><string>Hover</string>
-  <key>CFBundleName</key><string>Hover</string>
+  <key>CFBundleExecutable</key><string>HoverSpeaks</string>
+  <key>CFBundleName</key><string>Hover Speaks</string>
+  <key>CFBundleDisplayName</key><string>Hover Speaks</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright 2026 Hover contributors. An independent fork, not made by H Company.</string>
   <key>CFBundleIconFile</key><string>Hover.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.8 ($GIT_REV)</string>
+  <key>CFBundleShortVersionString</key><string>0.1.9 ($GIT_REV)</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>LSMinimumSystemVersion</key><string>${HOVER_MACOS:-14.0}</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Hover listens while you talk to it.</string>
-  <key>NSCameraUsageDescription</key><string>Hover looks through the camera when you ask it to read a drawing you hold up.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Hover works on the spreadsheet or the files you ask it about.</string>
-  <key>NSScreenCaptureUsageDescription</key><string>Hover looks at your screen to operate your Mac for you.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Hover Speaks listens while you talk to it.</string>
+  <key>NSCameraUsageDescription</key><string>Hover Speaks looks through the camera when you ask it to read a drawing you hold up.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Hover Speaks works on the spreadsheet or the files you ask it about.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Hover Speaks looks at your screen to operate your Mac for you.</string>
 $([ -n "$BRANCH" ] && echo "  <key>HoverBranch</key><string>$BRANCH</string>")
 $([ -n "$FEED" ] && echo "  <key>SUFeedURL</key><string>$FEED</string>")
 $([ -z "$PREVIEW" ] && cat <<URLS
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>$BUNDLE_ID</string>
-    <key>CFBundleURLSchemes</key><array><string>hover</string><string>holoprime</string></array>
+    <key>CFBundleURLSchemes</key><array><string>hoverspeaks</string></array>
   </dict></array>
 URLS
 )
@@ -118,7 +121,7 @@ fi
 codesign "${SIGN[@]}" --entitlements "$ENTITLEMENTS" --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP" 2>/dev/null || [ "$IDENTITY" != "-" ]   # a local identity is not trusted for --verify; TCC only needs it stable
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-# Registered with Launch Services (for hover:// links) unless it is a preview or a package build.
+# Registered with Launch Services (for hoverspeaks:// links) unless it is a preview or a package build.
 [ -z "$PREVIEW" ] && [ -z "${HOVER_NO_REGISTER:-}" ] && $LSREG -f "$APP"
 echo "Built $APP (signed: ${IDENTITY%% (*})"
 if [ "$IDENTITY" = "-" ]; then

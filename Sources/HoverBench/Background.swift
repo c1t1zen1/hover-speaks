@@ -42,7 +42,7 @@ let backgroundTasks: [BackgroundTask] = [
 
     // The app's own settings (routing, per-minute budget), without writing anything; screenshots kept in the bench's logs.
     var mirrored: [String: Any] = ["logLevel": "debug"]
-    if let app = UserDefaults(suiteName: "io.holodive.agent") {
+    if let app = UserDefaults(suiteName: AppIdentity.bundleID) {
         for k in ["rpm", "hedge", "server", "model"] { if let v = app.object(forKey: k) { mirrored[k] = v } }
     }
     UserDefaults.standard.register(defaults: mirrored)

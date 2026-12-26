@@ -1,8 +1,48 @@
-# Speech recognition
+# Speech
 
 [Hover](../README.md) · [User guide](usage.md) · [Build from source](development.md)
 
+## How Hover speaks
+
+Replies are spoken unless you turn off **Speak Replies** (Hover or Dock menu, menu bar icon, or **Settings → Voice**).
+The full text is always on screen. Links, addresses and code are not read out. Typed requests get spoken replies too.
+
+Real voices, local voices and talking over Hover are not yet tested on a real Mac.
+
+### Voices
+
+Hover speaks with the best voice of your Mac for the language of the reply. It can also use
+[local voices](voices.md) that MashMouth downloaded; Kokoro needs `brew install espeak-ng`.
+Choose a voice and its speed in **Settings → Voice** (the menu's **Voice** lists some of them). If the chosen kind of voice
+makes no sound, the other kind says the sentence. Hover sends no text to a speech service to speak it.
+
+### How much it says
+
+| Setting | Hover says |
+| --- | --- |
+| Quiet | Questions and errors |
+| Normal (default) | Also the first two sentences of an answer (and its question, if it ends on one), and “Done” |
+| Chatty | Also whole answers, and a few words on each step |
+
+A question before an action is said whole at every setting.
+
+### Stopping it, and the microphone
+
+- **Esc** once silences Hover; the task goes on. Like any key press, it can pause the task for a moment.
+  **Esc** twice still stops the task.
+- A new request silences it too, and so does holding the push-to-talk shortcut.
+- While Hover speaks, the microphone is closed, unless you turned on talking over it and the echo test passed on the
+  devices in use. So a spoken “stop” or “no” is not heard then: press Esc, or wait until it has finished.
+
+### Talking over Hover
+
+In **Settings → Voice**, run the echo test (stop listening first, turn the sound up and stay quiet, about ten seconds).
+If Hover did not hear itself, you can switch on **Talk over Hover to stop it**. The result holds for that microphone and
+speaker only. If Hover later takes its own voice for yours twice, the test no longer counts: run it again.
+
 ## Choose a speech engine
+
+The engine is what turns your voice into text.
 
 Select **Speech** in the Hover or Dock menu to change the transcription engine.
 
@@ -34,7 +74,8 @@ Sources: [Gradium](https://docs.gradium.ai/guides/languages.md),
 short word is not heard as Russian or Greek), [Scribe](https://elevenlabs.io/docs/overview/capabilities/speech-to-text)
 (over 90 languages).
 
-“Stop”, “arrête”, “stopp”, “止めて” and their like stop Hover at once in all 15. What Hover says by itself during a task
+“Stop”, “arrête”, “stopp”, “止めて” and their like stop Hover at once in all 15, when the microphone is open
+(it is closed while Hover speaks, [see above](#stopping-it-and-the-microphone)). What Hover says by itself during a task
 (“Waiting for you”, why it stopped) is in English or French; menus and settings are in English.
 
 ## Connect a speech account
@@ -71,7 +112,8 @@ Parakeet works best on sentences. It can mishear a single word such as “up”,
 
 ## Hands-free checks
 
-On hosted H, a model checks whether a sentence was directed at Hover.
+A model checks whether a sentence was directed at Hover. It is the one on the server chosen in
+[Settings, Model](models.md): H, or yours.
 The app can prepare a response while it waits. A failed check drops that turn.
 For a minute after Hover asks you something, the check also gets that question, so a short answer such as a name counts.
 Sentences begun in the first 30 seconds after you open the microphone skip it: you have just turned to Hover.
@@ -92,8 +134,8 @@ While a question about an order or a sensitive action waits for its own “yes�
 A single word, and any sentence after two questions in a row without an answer, only get a few words in the orb.
 The same goes for what is said during a task, which goes on meanwhile.
 
-Push-to-talk, explicit wake word mode and self-hosted models skip this extra call.
-Stop remains immediate. If the connection to the speech service was lost, Hover connects again and sends the recording of
+Push-to-talk and explicit wake word mode skip this extra call.
+Stop remains immediate while the microphone is open. If the connection to the speech service was lost, Hover connects again and sends the recording of
 what you just said; it reports an error only when that fails too. Speech hints use built-in terms and vocabulary you supply.
 
 ## GPU Whisper
@@ -101,29 +143,33 @@ what you just said; it reports an error only when that fails too. Speech hints u
 Use an OpenAI-compatible Whisper server. These commands select the default local tunnel.
 
 ```bash
-defaults write io.holodive.agent whisperURL http://127.0.0.1:18004/v1
-defaults write io.holodive.agent speechEngine whisper-gpu
+defaults write com.c1t1zen.hoverspeaks whisperURL http://127.0.0.1:18004/v1
+defaults write com.c1t1zen.hoverspeaks speechEngine whisper-gpu
 ```
 
 Whisper receives the audio and returns the final words for utterances up to 30 seconds.
 Parakeet, when downloaded, displays interim words and gives the final ones if the server does not answer.
-Use `defaults delete io.holodive.agent speechEngine` to restore automatic selection.
+Use `defaults delete com.c1t1zen.hoverspeaks speechEngine` to restore automatic selection.
 
-## Experimental speech detection
+## Speech detection
 
-Both models run locally and are off by default. Enable either independently and restart Hover.
-Each installer converts published weights to Core ML, checks the output and installs the model under
-`~/.cache`. If the model is missing or fails to load, the usual speech filter and timing still work.
-Transcription follows the speech engine selected above.
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT) comes with Hover and is on by default. It runs on your Mac and
+filters out music and other sustained sounds. It checks every 32 ms, with a threshold of 0.6 for speech and 0.45 for
+continuing speech. Hover still checks loudness and onset time, and leaves out voices much quieter than yours: it learns
+your level on each microphone. If it heard a voice but nobody
+close enough until you stopped listening, it forgets that level: press ⌃H again and it learns it anew.
 
-[Silero VAD](https://github.com/snakers4/silero-vad) (MIT) can filter out music and other sustained
-sounds. It checks every 32 ms, with a threshold of 0.6 for speech and 0.45 for continuing speech.
-Hover still checks loudness and onset time.
+`uv run scripts/silero-vad.py` makes the model again from the published weights and compares the two.
+To go by loudness alone, run this command and restart Hover:
 
 ```sh
-uv run scripts/silero-vad.py
-defaults write io.holodive.agent sileroVAD -bool YES
+defaults write com.c1t1zen.hoverspeaks sileroVAD -bool NO
 ```
+
+### Smart Turn (experimental)
+
+Smart Turn also runs locally, and is off by default. Its installer converts published weights to Core ML, checks the
+output and installs the model under `~/.cache`. If the model is missing or fails to load, the usual timing still works.
 
 [Smart Turn v3.2](https://github.com/pipecat-ai/smart-turn) (BSD 2-Clause) uses intonation and pace
 to tell finished requests from unfinished ones without Scribe. The usual 550 ms pause becomes 1.1 s
@@ -133,10 +179,10 @@ task log to review predictions.
 
 ```sh
 uv run scripts/smart-turn.py
-defaults write io.holodive.agent smartTurn -bool YES
+defaults write com.c1t1zen.hoverspeaks smartTurn -bool YES
 ```
 
-To disable either option, repeat its `defaults write` command with `NO` and restart the app.
+To disable it, repeat the `defaults write` command with `NO` and restart the app.
 
 The end of a spoken turn is soft, with or without these models. Holo starts on the request at once,
 but its first action waits `turnSettleMs` (400 ms, less than Holo's usual time to a first action). If

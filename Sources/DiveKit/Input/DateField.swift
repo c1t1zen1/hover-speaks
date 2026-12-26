@@ -208,7 +208,8 @@ import ApplicationServices
             guard let n = values[i], n != 0 || typed.contains(i) else { empty.append(kind.title); continue }
             held.append(kind == .half ? (n == 1 ? "AM" : "PM") : "\(kind.title) \(n)")
         }
-        return "The field has " + held.joined(separator: ", ") + "." + (empty.isEmpty ? "" : " Still to fill: " + empty.joined(separator: ", ") + ".")
+        let filled = "The field has \(held.joined(separator: ", "))."
+        return empty.isEmpty ? filled : filled + " Still to fill: \(empty.joined(separator: ", "))."
     }
 
     // MARK: on the screen
@@ -217,7 +218,7 @@ import ApplicationServices
     static func prepare(_ command: Command, intent: FieldText.Intent) async throws -> Self? {
         let text: String
         switch command {
-        case .type(let s), .typeReplacing(let s), .typeAppending(let s): text = s
+        case .type(let s), .typeReplacing(let s), .typeAppending(let s): text = s.trimmingCharacters(in: .whitespaces)
         default: return nil
         }
         guard let pid = intent.pid, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,

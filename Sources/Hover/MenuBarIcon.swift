@@ -10,8 +10,8 @@ import DiveKit
     init(lines: @escaping () -> [NSMenuItem]) {
         self.lines = lines
         super.init()
-        item.button?.image = Self.arrow()
-        item.button?.toolTip = AppDelegate.branch.map { "Hover, \($0)" } ?? "Hover"
+        item.button?.image = Self.mark()
+        item.button?.toolTip = AppDelegate.branch.map { "\(AppIdentity.name), \($0)" } ?? AppIdentity.name
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -19,23 +19,18 @@ import DiveKit
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
-    /// The app's arrow as an outline. A template image: macOS draws it light or dark to suit the menu bar.
-    static func arrow() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: 3, y: 3))
-            path.line(to: NSPoint(x: 15.6, y: 8.4))
-            path.line(to: NSPoint(x: 9.9, y: 10.4))
-            path.line(to: NSPoint(x: 7.7, y: 16))
-            path.close()
-            path.lineWidth = 1.6
-            path.lineJoinStyle = .round
-            NSColor.black.setStroke()
-            path.stroke()
+    /// The app's mark. A template image: macOS draws it light or dark to suit the menu bar.
+    static func mark() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let mark = Mark(15)
+            context.translateBy(x: bounds.midX - mark.box.width / 2, y: bounds.midY - mark.box.height / 2)
+            context.addPath(mark.tip); context.addPath(mark.ball)
+            context.fillPath()
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Hover"
+        image.accessibilityDescription = AppIdentity.name
         return image
     }
 }
@@ -53,10 +48,14 @@ extension AppDelegate {
             line("Show Hover", #selector(openBar), "h", [.control, .command]),
             line(agent.voiceActive ? "Stop Listening" : "Start Listening", #selector(toggleVoiceFromMenuBar), "h", .control),
         ]
-        if agent.running, !agent.voiceActive { out.append(line("Stop Task", #selector(stopTask), ".", [.command, .shift])) }
+        // With the microphone on, the shortcut ends the listening too.
+        if agent.hasTask {
+            out.append(agent.voiceActive ? line("Stop Task", #selector(stopTaskAlone)) : line("Stop Task", #selector(stopTask), ".", [.command, .shift]))
+        }
         let tools = NSMenuItem(title: "Tools Hover Made", action: nil, keyEquivalent: "")
         tools.submenu = madeToolsMenu()
         out += [
+            speakRepliesItem(),
             line("Forget This Conversation", #selector(forgetConversation)),
             .separator(),
             tools,

@@ -9,7 +9,7 @@ import Foundation
 enum ToolJSON {
     /// The order the model writes them in. Others follow: required ones as declared, then by name.
     static let order = [
-        "goal", "evidence", "verdict", "blocked", "irreversible", "asked_by_user", "text", "source", "hint", "element",
+        "goal", "evidence", "verdict", "blocked", "irreversible", "asked_by_user", "find", "part", "insert", "text", "source", "hint", "element",
         "x", "y", "hold", "x1", "y1", "x2", "y2", "direction", "amount", "steps", "note", "mode", "submit",
     ]
 

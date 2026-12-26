@@ -1,6 +1,6 @@
 import Foundation
 
-/// Every setting Hover reads (`defaults write io.holodive.agent …`, listed in the README) and the state it keeps
+/// Every setting Hover reads (`defaults write com.c1t1zen.hoverspeaks …`, listed in the README) and the state it keeps
 /// there, typed, in one place. Each property reads the store when it is accessed. A property is optional when no
 /// default is set here: callers use different defaults, or ask whether the user set it.
 public enum Preferences {
@@ -10,9 +10,12 @@ public enum Preferences {
 
     /// Holo model
     public static var model: String? {
-        get { configuredModel(store.string(forKey: "model")) }
+        get { configuredModel(chosenModel) }
         set { store.set(newValue, forKey: "model") }
     }
+
+    /// The model as saved, whether or not it can be served.
+    static var chosenModel: String? { store.string(forKey: "model") }
 
     /// A saved choice counts only if it can be served: a Holo 4 model, or any name on the user's own server.
     /// Older installations may have saved a model that Hover no longer offers.
@@ -30,7 +33,36 @@ public enum Preferences {
 
     /// OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`); a self-hosted one gets one model, no
     /// per-minute limit, no race
-    public static var baseURL: String? { store.string(forKey: "baseURL") }
+    public static var baseURL: String? {
+        get { store.string(forKey: "baseURL") }
+        set { store.set(newValue, forKey: "baseURL") }
+    }
+
+    /// What was chosen on the Model page: `h`, `local` or `provider`. `h` sets `HOLO_BASE_URL` aside.
+    public static var modelSource: String? {
+        get { store.string(forKey: "modelSource") }
+        set { store.set(newValue, forKey: "modelSource") }
+    }
+
+    /// Use H when the user's own server does not answer. Off unless the user says so: it sends the screen to H.
+    public static var fallbackToH: Bool {
+        get { store.bool(forKey: "fallbackToH") }
+        set { store.set(newValue, forKey: "fallbackToH") }
+    }
+
+    /// Seconds the user's own server may take before its first words.
+    public static var ownServerTimeout: Double { min(3600, max(5, store.object(forKey: "ownServerTimeout") as? Double ?? 120)) }
+
+    /// What Hover learned about each of the user's servers (`ServerFacts`).
+    static var serverFacts: [String: [String: Bool]] {
+        get { store.dictionary(forKey: "serverFacts") as? [String: [String: Bool]] ?? [:] }
+        set { store.set(newValue, forKey: "serverFacts") }
+    }
+
+    public static func facts(_ url: URL, model: String) -> ServerFacts { ServerFacts(serverFacts[ServerAddress.origin(url) + " " + model] ?? [:]) }
+    public static func setFacts(_ facts: ServerFacts, _ url: URL, model: String) {
+        serverFacts[ServerAddress.origin(url) + " " + model] = facts.stored
+    }
 
     /// H's server that took the key (`HServer`)
     static var server: String? {
@@ -55,6 +87,10 @@ public enum Preferences {
 
     /// Send tool arguments in a fixed order (off: a random one at each launch, with which some arguments cannot be given)
     public static var orderedArguments: Bool { store.object(forKey: "orderedArguments") as? Bool ?? true }
+
+    /// The user's price per model, for the cost of a task: `defaults write com.c1t1zen.hoverspeaks prices -dict my-model "1,0.1,2"`
+    /// (input, cached, output, in dollars per million tokens)
+    public static var prices: [String: Any] { store.dictionary(forKey: "prices") ?? [:] }
 
     // MARK: Steps and verification
 
@@ -140,13 +176,52 @@ public enum Preferences {
 
     public static func setVoiceLevel(_ level: Double, for microphone: String) { store.set(level, forKey: "voiceLevel." + microphone) }
 
-    /// Forgets every learned voice level, so each microphone relearns it.
-    public static func forgetVoiceLevels() {
-        for key in store.dictionaryRepresentation().keys where key.hasPrefix("voiceLevel.") { store.removeObject(forKey: key) }
+    /// Forgets the level learned for one microphone, which relearns it.
+    public static func forgetVoiceLevel(_ microphone: String) { store.removeObject(forKey: "voiceLevel." + microphone) }
+
+    /// Speak aloud (also in the menu)
+    public static var voiceReplies: Bool {
+        get { store.object(forKey: "voiceReplies") as? Bool ?? true }
+        set { store.set(newValue, forKey: "voiceReplies") }
     }
 
-    /// Speak answers aloud (the mic is muted meanwhile)
-    public static var voiceReplies: Bool { store.bool(forKey: "voiceReplies") }
+    /// How much Hover says aloud: `quiet` (questions and errors), `normal` (also short answers), `chatty` (everything)
+    public static var talk: Talk {
+        get { store.string(forKey: "talk").flatMap(Talk.init) ?? .normal }
+        set { store.set(newValue.rawValue, forKey: "talk") }
+    }
+
+    /// The voice asked first; the other one speaks when it makes no sound
+    public static var voiceEngine: SpeechVoice.Engine {
+        get { store.string(forKey: "voiceEngine").flatMap(SpeechVoice.Engine.init) ?? .apple }
+        set { store.set(newValue.rawValue, forKey: "voiceEngine") }
+    }
+
+    /// The chosen voice of each engine, per language ("en": "com.apple.voice.premium.en-US.Ava"). Not set: the best one
+    public static func voice(_ engine: SpeechVoice.Engine, language: String) -> String? {
+        store.dictionary(forKey: "voice.\(engine.rawValue)")?[Self.family(language)] as? String
+    }
+    public static func setVoice(_ voice: SpeechVoice?, engine: SpeechVoice.Engine, language: String) {
+        var chosen = store.dictionary(forKey: "voice.\(engine.rawValue)") ?? [:]
+        chosen[Self.family(language)] = voice?.id
+        store.set(chosen, forKey: "voice.\(engine.rawValue)")
+    }
+    /// "en" for "en-US" and "en_GB".
+    static func family(_ language: String) -> String {
+        String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+    }
+
+    /// How fast Hover speaks: 1 is normal, 0.5 to 2
+    public static var speechSpeed: Double {
+        get { min(2, max(0.5, store.object(forKey: "speechSpeed") as? Double ?? 1)) }
+        set { store.set(min(2, max(0.5, newValue)), forKey: "speechSpeed") }
+    }
+
+    /// Talk over Hover to stop it: only on the audio devices where the echo test passed
+    public static var bargeIn: Bool {
+        get { store.bool(forKey: "bargeIn") }
+        set { store.set(newValue, forKey: "bargeIn") }
+    }
 
     public static var wakeWord: Bool { store.object(forKey: "wakeWord") as? Bool ?? false }
 
@@ -197,18 +272,13 @@ public enum Preferences {
 
     public static var scribeModel: String { store.string(forKey: "scribeModel") ?? "scribe_v3_live" }
 
-    /// Use the optional Silero model for speech detection
-    public static var sileroVAD: Bool { store.bool(forKey: "sileroVAD") }
+    /// Silero tells speech from other sounds
+    public static var sileroVAD: Bool { store.object(forKey: "sileroVAD") as? Bool ?? true }
 
     /// Use the optional Smart Turn model to time the end of your turn without ElevenLabs
     public static var smartTurn: Bool { store.bool(forKey: "smartTurn") }
 
     public static var vocabulary: String { store.string(forKey: "vocabulary") ?? "" }
-
-    public static var voiceSensitivity: String? {
-        get { store.string(forKey: "voiceSensitivity") }
-        set { store.set(newValue, forKey: "voiceSensitivity") }
-    }
 
     /// The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`)
     public static var whisperURL: String? { store.string(forKey: "whisperURL") }
@@ -217,7 +287,7 @@ public enum Preferences {
 
     // MARK: App
 
-    /// Task logs in `~/Library/Logs/Hover/`
+    /// Task logs in `~/Library/Logs/Hover Speaks/`
     public static var logLevel: String? {
         get { store.string(forKey: "logLevel") }
         set { store.set(newValue, forKey: "logLevel") }

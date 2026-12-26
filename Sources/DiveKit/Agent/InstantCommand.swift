@@ -11,6 +11,9 @@ public enum InstantCommand {
         public let lines: [String]
         /// What the user sees: "↑ ↑ ←".
         public let caption: String
+        /// "Undo that": what Hover changed last, not the keys ⌘Z.
+        var undoes: Bool { lines.contains { $0.hasPrefix("undo") } }
+        var french: Bool { lines.contains("undo fr") }
     }
 
     private static let keys: [(words: [String], line: String, glyph: String)] = [
@@ -39,7 +42,8 @@ public enum InstantCommand {
         add(["paste", "colle"], "press cmd+v", "Paste")
         add(["cut", "coupe"], "press cmd+x", "Cut")
         add(["select all", "selectionne tout", "tout selectionner"], "press cmd+a", "Select all")
-        add(["undo", "defais"], "press cmd+z", "Undo")
+        add(UndoRule.english, "undo", "Undo")
+        add(UndoRule.inFrench, "undo fr", "Undo")
         add(["redo", "refais"], "press cmd+shift+z", "Redo")
         add(["page down", "scroll down", "descends", "descend", "plus bas"], "press pagedown", "Page down")
         add(["page up", "scroll up", "remonte", "plus haut"], "press pageup", "Page up")

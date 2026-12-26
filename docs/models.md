@@ -2,8 +2,19 @@
 
 [Hover](../README.md) · [Benchmarks](development.md#benchmark) · [Speech options](speech.md)
 
-Hover runs on Holo 4, H's model for operating a computer, through the [H Models API](https://platform.hcompany.ai/settings/api-keys).
-There is nothing to choose. When a model is at its rate limit, refuses a request or is slow to start answering, Hover asks the next one:
+Choose who runs the model in Settings, Model:
+
+| Choice | What it is | Where requests and screenshots go |
+| --- | --- | --- |
+| H Models | The default. Holo 4 through the [H Models API](https://platform.hcompany.ai/settings/api-keys), signed in with H | H |
+| On this Mac or your network | An OpenAI-compatible server you run (llama.cpp, vLLM, LM Studio) | That server only |
+| Another provider | An OpenAI-style address with a key | That provider only |
+
+Press Test, then Use. A change applies from your next request; a task under way finishes on the server it began with.
+
+## H Models
+
+When a model is at its rate limit, refuses a request or is slow to start answering, Hover asks the next one:
 
 | Order | Model | What it is |
 | --- | --- | --- |
@@ -13,26 +24,60 @@ There is nothing to choose. When a model is at its rate limit, refuses a request
 
 ## Your own server
 
-Hover can call any OpenAI-compatible server. For vLLM, start it with
-`--enable-auto-tool-choice --tool-call-parser qwen3_coder`, then set its address and relaunch Hover:
+The model must read pictures and call tools:
+
+- llama.cpp: `llama-server -m model.gguf --mmproj mmproj.gguf --jinja`
+- vLLM: add `--enable-auto-tool-choice --tool-call-parser qwen3_coder` (the parser that fits your model)
+
+No H account is needed. Hover uses that one model, with no per-minute limit and no race between models.
+
+- **Addresses.** `http` is accepted for this Mac and private network addresses (and names such as `jetson.local`). Elsewhere it must be `https`.
+  A redirect to another server is not followed.
+- **Key.** Saved in the Vault for that address, and sent to that server only. Your H key is only sent to H.
+- **Failures.** A request that fails on your server fails, and Hover says why. Nothing goes to H, unless you turn on
+  "Use H when my server does not answer (sends your screen to H)". Then, when your server does not answer or replies 404 or 5xx,
+  requests and screenshots go to H with `holo4-27b-hover` (`hFallbackModel`) for a minute. This needs your H account.
+- **Time.** Your server has 120 seconds to start answering (`ownServerTimeout`); Hover says it is waiting.
+
+The same settings from a terminal, then relaunch Hover:
 
 ```bash
-defaults write io.holodive.agent baseURL http://127.0.0.1:8000/v1
-defaults write io.holodive.agent model my-model
+defaults write com.c1t1zen.hoverspeaks baseURL http://127.0.0.1:8080/v1
+defaults write com.c1t1zen.hoverspeaks model my-model
+defaults write com.c1t1zen.hoverspeaks ownServerTimeout -int 300
+defaults write com.c1t1zen.hoverspeaks fallbackToH -bool YES
 ```
 
-Set `HOLO_BASE_KEY` in `.env.holo` if the server asks for a key. Your H key is only sent to H.
+`HOLO_BASE_URL` and `HOLO_BASE_KEY` in `.env.holo` still work. The key is only sent to that address.
 
-Hover then uses that one model, with no per-minute limit and no race between models. If the server cannot be
-reached or answers 404 or 5xx, calls go to the H Models API with `holo4-27b-hover` (`hFallbackModel`) for a minute.
-The task log then has a `fellBack` event.
-
-To restore the defaults:
+To restore the defaults, choose H Models on the Model page, or:
 
 ```bash
-defaults delete io.holodive.agent baseURL
-defaults delete io.holodive.agent model
+defaults delete com.c1t1zen.hoverspeaks baseURL
+defaults delete com.c1t1zen.hoverspeaks model
 ```
+
+## Checks, and what they send
+
+Short calls run beside a task. They go to the same model server as the task: H, or yours.
+
+| Check | When | What it sends |
+| --- | --- | --- |
+| What an action would do | Before a click or keys that may send, delete, buy, publish or call | The request, the action, a crop of the screen around it |
+| Is this for Hover | Hands-free listening | The words heard, the app in front, the last request, Hover's question |
+| Words during a task | You speak or type while it works | The words, the task, the app in front |
+| Is this a yes | You answer a question in your own words | The question and your words |
+| What the request asks | Each request | The request |
+| Was it done, and was anything guessed | Some tasks, at the end | The request, the screen or the notes, the draft answer |
+| Is this the right control | Background Task, on a toggle | The request and the control names |
+
+On your own server, Hover asks for the token probabilities (`logprobs`), and finds out once whether the server gives them. If it does
+not, Hover asks for a one-word answer. A bare word cannot show how sure the model is, so it never approves an action: you are asked.
+Each check has longer than on H (30 seconds by default). With no usable answer, Hover takes the safe side: it asks you before an
+action, and leaves a sentence heard hands-free alone and says so. Words typed or said during a task then follow simple word rules.
+
+With "Use H when my server does not answer" on, the steps of a task, the check of an action and the other checks that use a tool
+can go to H too.
 
 See the [benchmark guide](development.md#benchmark) and the [model evaluation suite](../bench/models/README.md)
 to compare models.

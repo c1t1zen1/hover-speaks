@@ -52,6 +52,35 @@ test('browser withholds submission when the local probe refuses a write or the e
   await w.close()
 })
 
+test('a part of a text is changed in place', async (t) => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const plans = []
+  const bridge = {
+    async decide({ probe }) {
+      plans.push(probe)
+      if (!probe.edit) return { allowed: true, note: '' }
+      if (probe.edit.find === 'two') return { allowed: false, note: 'there 2 times' }
+      return { allowed: true, start: 0, end: 3, text: 'new', after: 'new words', note: 'done' }
+    },
+  }
+  for (const client of [null, bridge]) {
+    const w = await workspace(browser, false, client)
+    await w.start(byID.get('search-06').ui)
+    await w.apply(await w.reference(['write', 'query', 'old words', 'replace', false]))
+    const edit = (args) => w.apply({ name: 'edit_text', args })
+    assert.equal(await edit({ find: 'old', text: 'new' }), client ? 'done' : 'OK')
+    assert.equal((await w.state()).query, 'new words')
+    assert.equal(await edit({ find: 'two', text: 'x' }), client ? 'there 2 times' : 'Nothing changed')
+    assert.equal((await w.state()).query, 'new words')
+    await w.close()
+  }
+  assert.deepEqual(
+    plans.filter((p) => p.edit).map((p) => p.value),
+    ['old words', 'new words']
+  )
+})
+
 const tasks = suite(),
   byID = new Map(tasks.map((t) => [t.id, t]))
 const answer = (content) => ({ name: 'answer', args: { content } })
