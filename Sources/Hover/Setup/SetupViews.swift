@@ -21,6 +21,7 @@ struct SetupRoot: View {
                     case .permissions: PermissionsPage(model: model, compact: true)
                     case .vault: VaultPage(model: model, compact: true).padding(.vertical, 8)
                     case .shortcuts: ShortcutsPage()
+                    case .advanced: MenuPage(model: model)
                     }
                 } else {
                     switch model.page {
@@ -397,7 +398,7 @@ struct VaultPage: View {
         VStack(spacing: compact ? 12 : 20) {
             if !compact {
                 VStack(spacing: 8) {
-                    HoloCursor(size: 76)
+                    HoverMark(size: 76)
                         .background(RoundedRectangle(cornerRadius: 19, style: .continuous).fill(p.panel))
                         .background(DotGrid().frame(width: 350, height: 128))
                         .padding(.bottom, 12)

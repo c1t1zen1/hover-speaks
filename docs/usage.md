@@ -22,7 +22,8 @@
    is **Open Hover**: type with ⌃⌘H until Hover says that you can talk.
 
 Return to **Hover → Settings…** with **⌘,** to review permissions, keys and shortcuts.
-From any app, click Hover’s arrow at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
+**Advanced**, in the same window, has every option and command of the Hover menu.
+From any app, click Hover’s icon at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
 If the orb asks you to sign in, click it to open **Vault**.
 
 ### Managing your H connection
@@ -52,7 +53,7 @@ Hover's permissions and moves the app to the Trash. If you only drag Hover to th
 Hover updates itself. It asks GitHub for the latest version when it opens, then once a day, and downloads it in the background.
 Without an answer, it tries again an hour later.
 The new version is installed when you quit Hover. To have it at once, choose **Restart to Update** in the Hover menu, under
-Hover’s arrow in the menu bar, or in **Settings… → Permissions**. Hover never restarts on its own.
+Hover’s icon in the menu bar, or in **Settings… → Permissions**. Hover never restarts on its own.
 
 **Check for Updates…**, in the same menus, asks right away. To stop the daily check and the downloads, turn off
 **Automatic updates** in **Settings… → Permissions**.
@@ -67,13 +68,14 @@ Hover installs only a version signed by H. Up to 0.1.6, it cannot update itself:
 | ⌃H or ⌃⌥V | Toggle listening. Pause to send each request. |
 | A click on the Dock icon | Start listening |
 | ⌃⌘H | Open the text field |
-| ⌘⇧. or Esc twice | Stop a task |
+| ⌘⇧. or Esc twice | Stop a task, and listening |
 
 ⌘⇧. is ⌘ and ⇧ with the key that types “.” on your keyboard layout; on a French keyboard, the key marked “;” and “.”.
 Hover follows a change of layout. While a task runs, the place of “.” on a US keyboard works too.
 
 Rest the pointer on the orb: it opens on the microphone, with its shortcut, and on a small text field. Click the field to
-type; it grows with what you write. Drag the orb anywhere: what hangs from it follows, and it opens upwards in the lower half of the
+type; it grows with what you write. While a task runs, a square at the end stops it; with the microphone on, Hover goes on
+listening. Drag the orb anywhere: what hangs from it follows, and it opens upwards in the lower half of the
 screen.
 
 The orb says one thing at a time: nothing when Hover is off, “Listening”, “Working”, “Paused” while you use
@@ -81,7 +83,7 @@ the trackpad, the mouse or the keys, or “Waiting for you” when Hover has ask
 answer. With the microphone off, the text field opens again once the question is written: type your answer and press Return. If you have typed or clicked in another app since your request,
 the field leaves the keyboard there: click it or press ⌃⌘H to answer. **Hover → Show Live Captions** shows each word heard and each step instead.
 
-Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar’s arrow. Correct a running task by saying “No, the other window”
+Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar icon. Correct a running task by saying “No, the other window”
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
 carries on. Moving the pointer, scrolling, clicking or typing pauses it (below). Check the result before retrying an edit.
 
@@ -97,7 +99,7 @@ afterwards; it never ticks the box for you.
 
 Your hand pauses the task. Moving the pointer, scrolling, clicking or typing stops Hover at once: a drag is dropped where
 it is, a text stops where it is, no key or button stays down. The orb shows “Paused”. Two seconds after your last movement, Hover looks at the screen again and goes
-on. A question before a risky action is never answered by a pause. Press Esc twice to stop for good. A hand that rests
+on. While a password field has the focus it waits longer, up to a minute. A question before a risky action is never answered by a pause. Press Esc twice, or the square on the orb, to stop for good. A hand that rests
 on the trackpad does not pause anything. Background work, which leaves you the pointer, does not pause.
 To have your input only delay the next action instead, run `defaults write io.holodive.agent touchPauses off` and start a new task.
 
@@ -241,6 +243,27 @@ field and save to delete it. Notes are local plain text under
 matching app. Leave private information out. Hover only saves notes that you enter.
 
 See [the repeatable native and model checks](../bench/hybrid/README.md) for measurements and limits.
+
+## Things that move by themselves
+
+**Waiting.** Ask Hover to do something when a download, an export or a build ends. It watches that part of the
+window on your Mac, for up to an hour, without calling Holo, and goes on when the text appears or the
+movement stops. You can work in another app meanwhile: Hover looks at the watched window by itself, even
+partly behind others or moved, and reads its text when it is done. Leave a corner of it visible: browsers and other apps stop
+drawing a window that is entirely covered, so nobody can tell what goes on in it. Hover then says so, and goes on
+when a corner shows again. The same goes for a window that is minimized or on another desktop. In a browser, keep the same tab in front.
+
+**Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
+key: about a second per look. It points at the things that matter and writes a few lines of code once, then
+your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
+([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+
+It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
+
+It presses only the arrows, space, and W A S D, plus Return to start. It stops as soon as you touch the mouse
+or the keyboard, speak, or open another app, when a text field takes the focus, when nothing moves any more,
+or after five minutes at most. It follows things by their colour: a photo, a 3D scene or a thing of the same
+colour as its background are out of reach.
 
 ## Multi-step requests and verification
 

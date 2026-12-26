@@ -68,6 +68,7 @@ scripts/sparkle.sh "$C" >/dev/null
 SPARKLE=$C/Frameworks/Sparkle.framework
 for part in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do codesign "${SIGN[@]}" "$part"; done
 mkdir -p "$C/Resources/Fonts" && cp Resources/Fonts/* "$C/Resources/Fonts/"
+cp -R Resources/SileroVAD.mlmodelc "$C/Resources/"
 mkdir -p "$C/Resources/Legal" && cp Resources/Legal/*.md "$C/Resources/Legal/"
 if [ ! -f build/Hover.icns ] || [ Resources/HoverIcon.png -nt build/Hover.icns ]; then
   rm -rf build/icon.iconset; mkdir -p build/icon.iconset
@@ -87,7 +88,7 @@ cat > "$C/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Hover</string>
   <key>CFBundleIconFile</key><string>Hover.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.8 ($GIT_REV)</string>
+  <key>CFBundleShortVersionString</key><string>0.1.9 ($GIT_REV)</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>LSMinimumSystemVersion</key><string>${HOVER_MACOS:-14.0}</string>
   <key>NSHighResolutionCapable</key><true/>

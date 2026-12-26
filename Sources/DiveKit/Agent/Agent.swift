@@ -327,6 +327,7 @@ import ImageIO
         once, then read its new state on the next screenshot. Click it again only if that state is wrong.
         - A search bar or field that already holds text: write replaces it (never type the old text again, never add \
         your words after it). If a search shows the old query, write the new one in the same field.
+        - A cookie banner in the way: refuse, or keep only what is necessary. Accept only if the page offers nothing else.
         - Never type passwords, buy, send messages or delete anything unless the user explicitly asked.
         - A CAPTCHA, an "I'm not a robot" box or a "verify you are human" page is for the user alone: never click it, type in it \
         or press keys on it. Do the rest of the form first. When only the check is left, call answer to say so: Hover waits for \
@@ -344,6 +345,8 @@ import ImageIO
         - Before reporting success, verify the actual outcome against the user's full request. \
         Check that you covered the requested scope. If evidence is incomplete, state the limits of what you saw. \
         Use answer to report the result concisely. \(ReplyPolicy.languageInstruction)
+        - The cheapest, the best, how many, none: a claim about a whole list. The screen may show only its middle, left scrolled \
+        by earlier work. See its top and its end first, or sort or filter it.
         - \(ContentSafety.instruction)
         - Before you report that a button or an option is missing, look where it may be hidden: a ⋯ or "More" menu next to \
         the visible buttons, a right-click menu, or further down the page.
@@ -570,8 +573,6 @@ import ImageIO
     private func certain(_ text: String, saidAt: TimeInterval) -> Bool {
         vouched || Self.justOpened(voiceOpenedAt, saidAt: saidAt) || Self.addressed(text) != nil
     }
-    /// The sensitivity or the learned voice level changed in the preferences.
-    public func retuneVoice() { ears?.retune() }
     /// Microphone level 0…1 while a voice session runs.
     public var onLevel: ((Float) -> Void)?
     /// The user's hand paused the task (true), or it goes on (false): `touchPauses`.
@@ -993,17 +994,7 @@ import ImageIO
             if self.executor.heldForVoice, self.words(text) >= 2 { self.executor.extendVoiceHold() }
             // "Stop" stops at once, before the sentence is even over.
             if LocalIntent.isStop(text, soFar: true) {
-                self.speechFrom = nil
-                // A later noise/drop callback must not restore a cancelled request.
-                self.reopened = nil
-                self.speechRevision &+= 1
-                self.sorting.drop()
-                self.abortSpeculation()
-                guard self.busy else { return }
-                self.log?.event("bargeIn", ["what": "stop"])
-                self.cancelRequest("Stopped")
-                self.executor.holdForVoice(false)
-                self.emit(gen, .listening)
+                self.stopRequest("Stopped")
                 return
             }
             // Still the user's turn: idle, or a speculative call waiting for them to finish.
@@ -1392,6 +1383,29 @@ import ImageIO
         if voiceActive { onPhase?(.listening) }
     }
 
+    /// There is a task to stop. A guess at what the user is still saying is not one.
+    public var hasTask: Bool { voiceActive ? busy && (gate == nil || gate?.open == true) : running }
+
+    /// Stops the task alone: with the microphone on, Hover goes on listening, as when the user says "stop".
+    public func stopTask(_ reason: String) {
+        guard hasTask else { return }  // it ended just before the click
+        if voiceActive { stopRequest(reason) } else { stop(reason) }
+    }
+
+    private func stopRequest(_ why: String) {
+        speechFrom = nil
+        // A later noise/drop callback must not restore a cancelled request.
+        reopened = nil
+        speechRevision &+= 1
+        sorting.drop()
+        abortSpeculation()
+        guard busy else { return }
+        log?.event("bargeIn", ["what": "stop"])
+        cancelRequest(why)
+        executor.holdForVoice(false)
+        emit(generation, .listening)
+    }
+
     private func cancelRequest(_ why: String) {
         log?.event("cancel", ["reason": why])
         wait = OrderWait(); openRequests = []
@@ -1532,9 +1546,11 @@ import ImageIO
             hypot(last.x - executor.input.pointer.x, last.y - executor.input.pointer.y) < 3,
             hypot(pointerStart.x - last.x, pointerStart.y - last.y) > 3, !Task.isCancelled
         {
-            await executor.input.move(to: pointerStart, speed: .fast)
+            await executor.input.move(to: pointerStart)
         }
         if case .aborted = outcome {} else { answeredIn = executor.background }
+        // Stopped before its answer: what Holo noted is not lost.
+        if case .failed(let why) = outcome, let found { return .failed(why + Notebook.partial + found) }
         return outcome
     }
 
@@ -1560,7 +1576,7 @@ import ImageIO
     /// reaches the acting model only as a quoted observation after a refusal (`Assessment.observation`).
     private func verify(
         _ kind: OutcomeVerifier.Kind, request: String, claim: String, frame: Frame,
-        previous: Data?, readings: [String], gen: Int, step: Int, everyDigit: Bool = false
+        previous: Data?, readings: [String], gen: Int, step: Int, everyDigit: Bool = false, gathered: Bool = false
     ) async -> OutcomeVerifier.Assessment {
         guard let client, let model = pool.pick(), isCurrent(gen), !Task.isCancelled,
             steering.isEmpty, !restartRequested
@@ -1573,7 +1589,7 @@ import ImageIO
         let current = await pictureToCheck(frame, kind)
         let check = OutcomeVerifier.Check(
             kind: kind, request: request, correction: steerLog,
-            claim: claim, references: references, readings: readings, before: previous, current: current, reasoning: reasons)
+            claim: claim, references: references, readings: readings, before: previous, current: current, reasoning: reasons, gathered: gathered)
         pool.noteCall(model)
         var assessment: OutcomeVerifier.Assessment
         do {
@@ -1609,8 +1625,10 @@ import ImageIO
         let taskIndex: Int
         /// What Holo read in the request: `unread` until the first tool call or reply, which waits for it.
         var reading = RequestReading.unread {
-            didSet { if reading.has(.everyItem) || reading.has(.ongoing) { maxSteps = max(maxSteps, 400) } }
+            didSet { if reading.has(.everyItem) || reading.has(.ongoing) || reading.has(.gathers) { maxSteps = max(maxSteps, 400) } }
         }
+        /// The last box clicked, and what it turned.
+        var turned: (click: PointerAction, boxes: [Toggles.Box])?
         /// A yes to the rest of a list that Hover summed up.
         var readsRest = false
         /// All of a text must be read. The first screen of an inbox is enough for its latest emails.
@@ -1619,6 +1637,10 @@ import ImageIO
         var maxSteps: Int
         var thinking: ThinkingDecision
         var stuckSteps = 0
+        /// The last thing that was watched for, whether it happened, and the window it was in.
+        var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
+        /// The screen changed by itself while Holo was looking at it (`movesOn`).
+        var movesOn = false
         var gate: Gate?
         var latencyStart: TimeInterval
         var sendKeys = SendRule.Keys()
@@ -1643,6 +1665,9 @@ import ImageIO
         var progress = TaskEvidence()
         /// What the Mac reported that no screenshot shows, for the checks.
         var readings: [String] = []
+        var notebook = Notebook()
+        /// Holo was asked to read its comparison over.
+        var reviewed = false
         var copiedNotPasted = false
         var pasteRefused = false
         /// The user only asked to open or read their calendar: nothing is saved there (LookOnly).
@@ -1679,6 +1704,8 @@ import ImageIO
         var paused = false
         /// This reply was about to act on a check that only the user may pass.
         var humanCheck: HumanCheck.Kind?
+        /// The boxes beside a click on one, as they were before it.
+        var toggles: Toggles?
     }
 
     /// What a step's tool calls are checked against: the screenshot Holo saw, and how the step was asked.
@@ -1737,7 +1764,7 @@ import ImageIO
         // Local intent: no model call.
         if executor.background == nil, gate == nil, let intent = LocalIntent.match(request) {
             log?.event("intent", metrics: .init(), debug: ["line": intent.line], command: .open(intent.app))
-            guard let frame = await capture(gen) else { return .failed("I could not see the screen (Screen Recording may be off for Hover).") }
+            guard let frame = await capture(gen) else { return .failed(Self.unseen()) }
             let batch = await executor.run([intent.line], on: frame, step: 0)
             recordLatency(from: start)
             if !batch.failed {
@@ -1750,13 +1777,14 @@ import ImageIO
 
         guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
         corrections = []
+        found = nil
         guardrail.begin()
         madeTools = settings.makesTools ? ToolBox.tools : []
-        (newTool, pageElements, siteAnswers) = (nil, [], [:])
+        (newTool, pageElements, siteAnswers, lastReflex, deaf) = (nil, [], [:], nil, nil)
         if let reading { reader = nil; known = reading } else { read(request) }
         touchesSeen = executor.pause.count
         let first: Frame? = if let initialFrame { initialFrame } else { await capture(gen) }
-        guard var frame = first else { return .failed("I could not see the screen (Screen Recording may be off for Hover).") }
+        guard var frame = first else { return .failed(Self.unseen()) }
         if Task.isCancelled || !isCurrent(gen) { return .aborted }
         if gate == nil { Self.compact(&messages) }
         WorkingMemory.forgetScreens(&messages)
@@ -1805,6 +1833,8 @@ import ImageIO
         run.asksAgain = asksAgain
         defer {
             if isCurrent(gen), !Task.isCancelled { taskMessage = nil }
+            // A newer task may be using it: it gives it back at its own end.
+            if isCurrent(gen) { FullPages.close() }
         }
         var notes: [String] = pointerHint.map { [$0] } ?? []
         var nudges = 0
@@ -1856,6 +1886,8 @@ import ImageIO
 
             lastActivity = ProcessInfo.processInfo.systemUptime
             var options = run.thinking.options(model: activeModel)
+            // A comparison of many facts is long to think through, and thinking cut short is lost.
+            if takesNotes, options.thinking { options.maxTokens = 8192 }
             options.letFinish = true
             options.tag = run.gate == nil ? "step" : "spec"
             let t0 = ProcessInfo.processInfo.systemUptime
@@ -1927,6 +1959,7 @@ import ImageIO
                             turn.humanCheck = check
                             break streamLoop
                         }
+                        if turn.calls.isEmpty, known.has(.live), let now = screen?.frame() { run.movesOn = Self.movesOn(context.frame, now) }
                         log?.event("toolCall", metrics: .init(step: run.step, ms: receivedMs), debug: ["name": call.name, "arguments": call.arguments])
                         turn.calls.append(call)
                         let completed = turn.completed
@@ -2093,6 +2126,14 @@ import ImageIO
             let observedEffect: FrameDiff.Effect? =
                 !turn.touched ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
             let ineffective = observedEffect == .unchanged
+            if let toggles = turn.toggles, !turn.failed {
+                let turned = await Task.detached(priority: .userInitiated) { toggles.turned() }.value
+                log?.event("toggles", metrics: .init(step: run.step), debug: ["read": toggles.boxes.count, "turned": turned.count])
+                if let note = Toggles.note(turned) {
+                    notes.append(note)
+                    run.turned = turn.pointer.map { ($0, turned) }
+                }
+            }
             if observedEffect == .localized { log?.event("localChange", metrics: .init(step: run.step)) }
             // Moving the pointer can bring up controls away from it, too thin to count as a change.
             let hovered = turn.calls.allSatisfy { $0.name == "move_to" }
@@ -2157,12 +2198,15 @@ import ImageIO
                 return .failed("I was going round in circles: the same action kept doing nothing on screen.")
             }
             if repeats >= 2 { notes.append("You repeated the same action \(repeats + 1) times without effect. Do something different, or answer.") }
+            if run.movesOn, settings.makesTools, !liveTools().isEmpty, let late = Reflex.byHand(turn.calls.map(\.name), ran: lastReflex != nil) {
+                notes.append(late)
+            }
             if executor.userInterrupted { notes.append(TouchPause.note) }
             if !steering.isEmpty { notes.append(takeSteering(&run)) }
             run.thinking = ThinkingDecision.choose(
                 mode: settings.thinking, adaptive: settings.adaptiveThinking,
                 strategy: strategy, failed: turn.failed, repeated: sameSpot, stuckSteps: run.stuckSteps,
-                request: run.request + steerLog, pointer: turn.pointer)
+                request: run.request + steerLog, pointer: turn.pointer, movesOn: run.movesOn)
             if sameSpot { run.stuckSteps = max(run.stuckSteps, 2) }
             nudges = 0
         }
@@ -2498,11 +2542,11 @@ import ImageIO
     /// The end of a task whose report was refused twice. The report is often right: the user reads it too, as not confirmed.
     /// Not when an action was `stopped` on the way: the report could present that one as done.
     /// It asks nothing: without a question mark, a "yes" after it cannot approve an order (`OrderWait`).
-    static func unconfirmed(_ claim: String, stopped: Bool, warning: String?) -> String {
+    static func unconfirmed(_ claim: String, stopped: Bool, warning: String?, limit: Int = 400) -> String {
         let said = claim.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "?", with: ".")
         guard !stopped, !said.isEmpty else { return warning ?? unverified }
         return (warning ?? "I couldn't confirm this on screen. Check it before repeating anything.")
-            + " I think this is the result: " + (said.count > 400 ? said.prefix(400) + "…" : said)
+            + " I think this is the result: " + (said.count > limit ? said.prefix(limit) + "…" : said)
     }
 
     /// The text reply and the answer tool pass the same check. While Holo reasons, the first refusal goes back to it with what
@@ -2510,19 +2554,35 @@ import ImageIO
     /// A question to the user claims nothing: there is no result to check yet.
     private func checkReport(_ claim: String, frame: Frame, _ run: inout TaskRun) async -> ReportCheck {
         guard !ReplyPolicy.asksBack(claim) else { return .accepted }
-        let before = run.pendingResult.before
+        // Written from ten pages, a comparison mixes up its own facts more often than it misreads one: Holo reads it over once.
+        if takesNotes, reasons, !run.reviewed, !run.notebook.notes.isEmpty {
+            run.reviewed = true
+            var guesses: [Guesses.Fact] = []
+            if let client {
+                guesses = await Guesses.find(
+                    request: run.request + steerLog, notes: run.notebook.notes.map { "- \($0.title): \($0.text)" }.joined(separator: "\n"), draft: claim,
+                    client: client, pool: pool)
+                guard !Task.isCancelled, isCurrent(run.gen) else { return .aborted }
+            }
+            log?.event(
+                "reviewed", metrics: .init(step: run.step), debug: ["loose": run.notebook.loose(claim), "guesses": guesses.map { "\($0.fact): \($0.said)" }])
+            return .refused(run.notebook.review(claim, guesses: guesses))
+        }
+        let gathered = takesNotes
+        let before = run.pendingResult.before, needsProof = run.pendingResult.needsProof(gathered: gathered) || run.tablePasted
         guard
-            OutcomeVerifier.checksReport(needsProof: before != nil, changed: run.changed, wantsText: replyPolicy.wantsText, reasoning: reasons)
+            OutcomeVerifier.checksReport(needsProof: needsProof, changed: run.changed, wantsText: replyPolicy.wantsText && !gathered, reasoning: reasons)
         else { return .accepted }
-        let request = run.request, gen = run.gen, step = run.step, previous = before ?? run.beforeAction, readings = run.readings
+        let request = run.request, gen = run.gen, step = run.step, previous = before ?? run.beforeAction
+        let readings = run.readings + run.notebook.evidence
         func check(_ frame: Frame, look: Int) async -> OutcomeVerifier.Assessment {
             await verify(
                 .result, request: request, claim: claim, frame: frame, previous: previous, readings: readings, gen: gen,
-                step: step, everyDigit: OutcomeVerifier.countsEveryDigit(look: look, reasoning: reasons))
+                step: step, everyDigit: OutcomeVerifier.countsEveryDigit(look: look, reasoning: reasons), gathered: gathered)
         }
         var checked = await check(frame, look: 0)
         // A toast that fades or a page that still loads: read the screen again. Nothing is clicked meanwhile.
-        let rechecks = before == nil ? 0 : OutcomeVerifier.resultRechecks(reasoning: reasons)
+        let rechecks = !needsProof ? 0 : OutcomeVerifier.resultRechecks(reasoning: reasons)
         for look in 0..<rechecks where ![.supported, .contradicted].contains(checked.verdict) {
             guard !Task.isCancelled, isCurrent(gen), let fresh = await settled(after: true, gen: gen) else { break }
             log?.event("resultRechecked", metrics: .init(step: step), debug: ["verdict": checked.verdict.rawValue])
@@ -2531,10 +2591,14 @@ import ImageIO
         if reasons { await sorting.settled() }
         guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
         if reasons, !steering.isEmpty { return .refused("The user spoke during the check. Read their words first.") }
-        if checked.allowsReport(needsProof: before != nil) { return .accepted }
+        if checked.allowsReport(needsProof: needsProof) { return .accepted }
         log?.event("reportRefused", metrics: .init(step: step), debug: ["verdict": checked.verdict.rawValue])
         guard reasons else { return .unverified(Self.unverified) }
-        guard !run.resultRefused else { return .unverified(Self.unconfirmed(claim, stopped: run.stopped, warning: run.finalAction.unsure)) }
+        guard !run.resultRefused else {
+            // A comparison cut in the middle has lost its conclusion.
+            return .unverified(
+                Self.unconfirmed(claim, stopped: run.stopped && !gathered, warning: run.finalAction.unsure, limit: gathered ? 4_000 : 400))
+        }
         run.resultRefused = true
         run.finalAction.reportRefused()
         let refused = checked.refusedReport(lookOnly: run.finalAction.lookOnly)
@@ -2555,7 +2619,9 @@ import ImageIO
     /// Where the task stands, for the request of step `next`.
     private func notice(_ next: Int, _ run: TaskRun) -> String? {
         guard settings.taskEvidence else { return nil }
-        return run.progress.notice(request: run.request, correction: steerLog, step: next, limit: run.maxSteps)
+        let notice = run.progress.notice(request: run.request, correction: steerLog, step: next, limit: run.maxSteps)
+        guard takesNotes else { return notice }
+        return [notice, run.notebook.shown].compactMap { $0 }.joined(separator: "\n")
     }
 
     /// A response with no tool call. A real answer in plain text is the answer, at once (no second call); a
@@ -2648,8 +2714,11 @@ import ImageIO
             }
             if (backgroundApp != nil && ["open_app", "go_to_url"].contains(call.name))
                 || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name)))
-                || ["scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display"].contains(
-                    call.name)
+                || [
+                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
+                    Reflex.name,
+                    Reflex.again,
+                ].contains(call.name)
                 || Spreadsheet.tools.contains(call.name) || FinderFiles.tools.contains(call.name) || MadeTool.own.contains(call.name)
                 || madeTools.contains(where: { $0.name == call.name })
             {
@@ -2657,6 +2726,10 @@ import ImageIO
                 turn.failed = true
                 return .next
             }
+        }
+        if let result = await liveTool(call, c, &run, &turn) {
+            if !turn.failed { turn.completed += 1 }
+            return result
         }
         if let result = await madeTool(call, c, &run, &turn) {
             if !turn.failed { turn.completed += 1 }
@@ -2692,7 +2765,9 @@ import ImageIO
         if let pointer {
             switch run.pointers.check(pointer, step: run.step, name: call.name, log: { [log] in log?.event($0, metrics: $1, debug: $2) }) {
             case .hold(let output)?:
-                turn.outputs.append(output)
+                // The state itself, when the box this click would turn back was read earlier.
+                let known = run.turned.flatMap { last, boxes in last.sameItem(as: pointer) ? Toggles.note(Toggles.now(boxes)) : nil }
+                turn.outputs.append(output + (known.map { " " + $0 } ?? ""))
                 turn.failed = true
                 return .next
             case .stop(let message)?:
@@ -2709,6 +2784,7 @@ import ImageIO
     /// read or draw a diagram. Nil for any other tool.
     private func ownTool(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult? {
         let step = run.step, gen = run.gen
+        if call.name == Notebook.name { return await writeNotes(call, frame: frame, &run, &turn) }
         let downward = (call.args["direction"] as? String ?? "down").lowercased() != "up"
         if executor.background == nil, call.name == "scroll_to_end" || (call.name == "scroll" && downward && Self.asksScrollToEnd(run.request)) {
             if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
@@ -2755,6 +2831,26 @@ import ImageIO
         return nil
     }
 
+    /// The task gathers facts from several places: Holo has a notebook.
+    private var takesNotes: Bool { settings.taskEvidence && backgroundTurn == nil && known.has(.gathers) }
+
+    /// What the notes of the current request hold, for the user if it stops before its answer.
+    private var found: String?
+
+    private func writeNotes(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
+        restartable = false; turn.ran = true
+        let now = ScreenText.rows(await screenText(frame.jpeg).whole())
+        let earlier = messages.indices.filter { $0 > run.taskIndex }.compactMap { messages[$0].screen?.ready }.map(ScreenText.rows)
+        let screens = WorkingMemory.screens(in: messages, after: run.taskIndex) + earlier + [now]
+        let (text, failed) = run.notebook.write(call.args, screens: screens)
+        found = run.notebook.found
+        if run.notebook.advanced { run.pointers.progressed() }
+        log?.event("noted", metrics: .init(step: run.step, length: run.notebook.notes.count))
+        turn.outputs.append(text)
+        turn.failed = failed
+        return .next
+    }
+
     // MARK: tools Holo makes
 
     /// Those the user kept, and those of this task.
@@ -2765,6 +2861,230 @@ import ImageIO
     private var pageElements: [PageElement] = []
     /// What the user said about each site they had not named.
     private var siteAnswers: [String: Bool] = [:]
+
+    /// The reflex that ran last in this task, with what it knows of the place.
+    private var lastReflex: (reflex: Reflex, eye: LocalEye, worked: Bool)?
+    /// The keys that did not start it, up to this step. Any other action may have changed that.
+    private var deaf: (starts: Reflex.Deaf, step: Int)?
+
+    /// Whether the screen Holo was shown went on without waiting for its answer: nothing was done meanwhile. A clock in the menu bar or
+    /// a caret does not count.
+    static func movesOn(_ shown: Frame, _ now: Frame) -> Bool {
+        [.localized, .changed].contains(FrameDiff.effect(shown, now, focus: nil))
+    }
+
+    /// For what moves or happens by itself. A reflex runs code of Holo's, as a made tool does.
+    private func liveTools() -> [[String: Any]] {
+        guard known.has(.live), executor.background == nil, settings.stream else { return [] }
+        guard settings.makesTools else { return [Watch.schema] }
+        return [Watch.schema, Reflex.schema] + (lastReflex == nil ? [] : [Reflex.againSchema])
+    }
+
+    /// Why a tool that goes on by itself must end now. The user's hand counts only for one that presses keys.
+    private func endsLive(_ gen: Int, app: pid_t?, touches: Bool) -> String? {
+        if Task.isCancelled || !isCurrent(gen) { return "the task was stopped" }
+        if !steering.isEmpty || executor.heldForVoice { return "the user just spoke" }
+        guard touches else { return nil }
+        if executor.pause.paused || executor.pause.acted(since: touchesSeen) || executor.userInterrupted { return "the user touched the Mac" }
+        if observationPID != app { return "another app came to the front" }
+        return nil
+    }
+
+    /// watch, reflex and reflex_again. Nil for any other.
+    private func liveTool(_ call: HoloClient.ToolCall, _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult? {
+        guard [Watch.name, Reflex.name, Reflex.again].contains(call.name) else { return nil }
+        restartable = false; turn.ran = true
+        let started = ProcessInfo.processInfo.systemUptime
+        func refuse(_ why: String) -> CallResult { turn.outputs.append("✗ " + why); turn.failed = true; return .next }
+        guard let screen, screen.running, screen.displayID == c.frame.displayID else { return refuse("The screen cannot be followed now. Use wait.") }
+        if let hidden = HiddenWindows.front { return refuse("\(hidden) is hidden from you: nothing was done.") }
+        do {
+            if call.name == Watch.name {
+                let asked = try Watch(call.args), last = run.watched.flatMap { run.step - $0.step == 1 ? $0 : nil }
+                let watch = asked.follows(last?.met == true ? last?.watch : nil)
+                emit(run.gen, .caption("Watching" + (watch.text.isEmpty ? "" : " · " + watch.text.prefix(40))))
+                let window = watchedWindow(watch, last.map { ($0.watch, $0.window) }, c.frame)
+                let (said, met) = await follow(watch, in: window, on: screen, gen: run.gen)
+                guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+                run.watched = (watch, met, window, run.step)
+                touchesSeen = executor.pause.count  // they may use their Mac meanwhile
+                log?.event(
+                    "watch", metrics: .init(step: run.step, ms: ms(since: started), ok: met), debug: ["until": watch.until.rawValue, "text": watch.text])
+                run.readings.append(said)
+                turn.outputs.append(said)
+                turn.needsFreshFrame = true
+                return .next
+            }
+            guard settings.makesTools else { return refuse("There is no \(call.name).") }
+            guard call.name == Reflex.name || lastReflex != nil else { return refuse("No reflex has run yet: call reflex.") }
+            var reflex = try Reflex(
+                call.name == Reflex.name ? call.args : call.args.filter { ["start_key", "seconds"].contains($0.key) }, last: lastReflex?.reflex)
+            if let why = Self.typesElsewhere(reflex) { return refuse(why) }
+            if let known = deaf, run.step - known.step > 1 { deaf = nil }
+            if let why = deaf?.starts.refuses(reflex) {
+                deaf?.step = run.step
+                return refuse(why)
+            }
+            await uncover(reflex.zone, of: c.frame)
+            guard let now = screen.pixels(reflex.zone, checked: true, side: Pixels.fine) else {
+                return refuse("I could not see the zone.")
+            }
+            let eye: LocalEye
+            if let last = lastReflex, call.name == Reflex.again || last.worked && reflex.repeats(last.reflex) {
+                last.eye.forget()
+                (reflex.zone, reflex.things) = (last.reflex.zone, last.reflex.things)
+                eye = last.eye
+            } else {
+                guard let shown = Pixels(jpeg: c.frame.jpeg, zone: reflex.zone, side: Pixels.fine) else { return refuse("I could not see the zone.") }
+                guard let new = LocalEye(shown: shown, now: now, names: reflex.things) else {
+                    return refuse(LocalEye.missed(reflex.things.map(\.name), shown, zone: reflex.zone))
+                }
+                let lost = reflex.things.map(\.name).filter { !new.names.contains($0) }
+                guard lost.isEmpty else { return refuse(LocalEye.missed(lost, shown, zone: reflex.zone)) }
+                eye = new
+            }
+            let known = lastReflex?.eye === eye && lastReflex?.worked == true
+            lastReflex = (reflex, eye, known)
+            emit(run.gen, .caption("Reacting"))
+            let app = observationPID, gen = run.gen, input = executor.input
+            var checked = 0.0, focused = ProcessInfo.processInfo.systemUptime
+            let running = ReflexRun(
+                reflex, eye: eye,
+                world: .init(
+                    revision: { screen.revision },
+                    pixels: {
+                        let t = ProcessInfo.processInfo.systemUptime, due = t - checked > 0.25
+                        if due { checked = t }
+                        return screen.pixels(reflex.zone, checked: due)
+                    },
+                    tap: { try await input.tap($0) }, hold: { key, on in if on { try input.hold(key) } else { input.release(key) } },
+                    stop: { [weak self] in
+                        guard let self else { return "the task was stopped" }
+                        if let why = self.endsLive(gen, app: app, touches: true) { return why }
+                        let t = ProcessInfo.processInfo.systemUptime
+                        guard t - focused > 1 else { return nil }
+                        focused = t
+                        return FieldText.focusedField() == nil ? nil : "a text field took the focus"
+                    },
+                    words: {
+                        guard let jpeg = screen.frame()?.jpeg else { return [] }
+                        return await ClickGuard.aside { Reflex.words(ScreenText.place(jpeg) ?? [], near: reflex.zone) }
+                    }))
+            turn.touched = true; turn.needsFreshFrame = true; run.changed = true
+            defer {
+                log?.event(
+                    "reflex", metrics: .init(step: run.step, ms: ms(since: started), ok: !running.why.isEmpty),
+                    debug: [
+                        "code": reflex.code, "why": running.why, "looks": running.looks, "ticks": running.ticks, "keys": running.keys,
+                        "lookMs": running.looks > 0 ? running.looking / Double(running.looks) * 1000 : 0,
+                    ])
+            }
+            let said = try await running.run()
+            lastReflex?.worked = known || running.worked
+            deaf = running.waited ? (.init(keys: (deaf?.starts.keys ?? []) + [reflex.startKey], words: running.screenWords), run.step) : nil
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            run.readings.append(said)
+            turn.outputs.append(said + " Look at the screen for the result.")
+            return .next
+        } catch {
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            return refuse((error as? InputError)?.message ?? "\(error)")
+        }
+    }
+
+    /// Keys go where the focus is: never to a text, nor to a button that they would press.
+    private static func typesElsewhere(_ reflex: Reflex) -> String? {
+        if FieldText.focusedField() != nil { return "A text field has the focus: the keys would be typed there. Click where it moves first." }
+        guard let role = FieldText.focusedRole(), ["AXButton", "AXLink", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton"].contains(role),
+            reflex.startKey == "space" || reflex.startKey == "return" || reflex.code.contains("space")
+        else { return nil }
+        return "A button or a link has the focus: the key would press it. Click where it moves first."
+    }
+
+    /// The pointer would be one more thing in the zone.
+    private func uncover(_ zone: CGRect, of frame: Frame) async {
+        guard let at = frame.grid(executor.input.pointer), zone.insetBy(dx: -15, dy: -25).contains(CGPoint(x: at.x, y: at.y)) else { return }
+        let x = zone.maxX + 30 < 1000 ? zone.maxX + 30 : max(0, zone.minX - 30)
+        await executor.input.move(to: frame.point(Double(x), Double(at.y)))
+        try? await Task.sleep(nanoseconds: 80_000_000)  // for a picture without it
+    }
+
+    /// The window that `watch` is about: the one of the last watch while the user works in another app, since the screenshot shows that app.
+    private func watchedWindow(_ watch: Watch, _ last: (watch: Watch, window: WatchedWindow?)?, _ frame: Frame) -> WatchedWindow? {
+        if let last, let window = last.window, window.pid != observationPID, watch.anywhere || watch.near(last.watch) {
+            if watch.anywhere { window.widen() }
+            return window
+        }
+        let from = frame.point(watch.zone.minX, watch.zone.minY), to = frame.point(watch.zone.maxX, watch.zone.maxY)
+        return observationPID.flatMap { WatchedWindow(CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y), of: $0) }
+    }
+
+    private func follow(_ watch: Watch, in window: WatchedWindow?, on screen: ScreenStream, gen: Int) async -> (said: String, met: Bool) {
+        let started = ProcessInfo.processInfo.systemUptime, app = window?.pid ?? observationPID
+        func spent() -> String {
+            let s = ProcessInfo.processInfo.systemUptime - started
+            return s < 90 ? "\(Int(s.rounded())) s" : String(format: "%.1f min", s / 60)
+        }
+        var eye = Watch.Eye(watch), readAt = 0.0, picture: CGImage?, blind = false
+        func lines(_ jpeg: Data, in zone: CGRect) async -> [String] {
+            let zone = zone.insetBy(dx: -5, dy: -5)
+            return await ClickGuard.aside {
+                (ScreenText.place(jpeg) ?? []).filter { zone.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) }.map(\.text)
+            }
+        }
+        /// Holo sees the screen of someone at work elsewhere: it is told what the window says, and need not take the screen back.
+        func told(_ said: String) async -> String {
+            guard observationPID != app, let picture, let jpeg = ScreenCapture.encodeJPEG(picture) else { return said }
+            let all = await lines(jpeg, in: CGRect(x: 0, y: 0, width: 1000, height: 1000)).joined(separator: " | ")
+            return said + " The user now works in another app, which is what you see. The watched window is not in front; it says: “\(all.prefix(1500))”. "
+                + "If that is enough, answer. If it is still going, call watch again with the same zone. Do not bring the window back only to look at it."
+        }
+        while true {
+            if let why = endsLive(gen, app: app, touches: false) { return ("Stopped watching after \(spent()): \(why).", false) }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - started > watch.minutes * 60 {
+                return (await told("It did not happen in \(spent()). Look, then watch again if it is still going."), false)
+            }
+            // The user's hand in the watched app is not the zone's own doing.
+            let front = observationPID == app
+            var pixels: Pixels?
+            if front, executor.pause.paused {
+                // Not now.
+            } else if let window, !(front && watch.anywhere) {
+                switch await window.look() {
+                case .seen(let image): (picture, pixels) = (image, Pixels(image, zone: window.zone))
+                case .away: break
+                case .closed: return ("Stopped watching after \(spent()): the window was closed.", false)
+                }
+            } else if front {
+                picture = nil
+                pixels = screen.pixels(watch.zone, checked: true)
+            }
+            if let pixels {
+                (eye.aside, eye.covered) = (!front, !front && window?.covered == true)
+                let met = eye.saw(pixels, at: now)
+                if eye.blind != blind {
+                    blind = eye.blind
+                    emit(gen, .caption(blind ? Watch.hidden : "Watching"))
+                }
+                if met {
+                    let said = watch.until == .still ? "What moved in the zone has stopped (after \(spent()))." : "The zone changed (after \(spent()))."
+                    return (await told(said), true)
+                }
+                if watch.until == .text || watch.until == .gone, eye.changed, now - readAt >= 0.7,
+                    let jpeg = picture.map({ ScreenCapture.encodeJPEG($0) }) ?? screen.frame()?.jpeg
+                {
+                    readAt = now
+                    if eye.read(await lines(jpeg, in: picture == nil ? watch.zone : window?.zone ?? watch.zone)) {
+                        let said = "“\(watch.text.prefix(80))” " + (watch.until == .text ? "is on the screen" : "is gone") + " (after \(spent()))."
+                        return (await told(said), true)
+                    }
+                }
+                if eye.ended, watch.until == .text || watch.until == .gone { return (await told(Watch.endedOtherwise(spent())), false) }
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
 
     private func extraTools() -> [[String: Any]] {
         guard settings.makesTools, executor.background == nil else { return [] }
@@ -3605,6 +3925,11 @@ import ImageIO
         return unsaid.isEmpty ? nil : Reservation.refusal(unsaid)
     }
 
+    /// Why there is no picture of the screen. A locked Mac gives none, whatever Hover may record.
+    nonisolated static func unseen(locked: Bool = BackgroundTarget.screenLocked()) -> String {
+        locked ? BackgroundTarget.locked : "I could not see the screen (Screen Recording may be off for Hover)."
+    }
+
     /// The user's words for this request, the requests that it completes, and the question that a yes answers.
     private func saidSoFar(_ request: String) -> String {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
@@ -3727,6 +4052,13 @@ import ImageIO
                 point: editPoint,
                 witness: click.witness, submit: call.args["submit"] as? Bool == true,
                 clicked: run.clickedField.flatMap { WriteEvidence.sameField($0.name, element) ? $0.ref : nil }) : nil
+        // A box that Accessibility finds under the pointer is read back below.
+        if checkInput, call.name == "click", click.witness?.identity.isToggle != true, Toggles.isNamed(element), let point = editPoint {
+            turn.toggles = await Task.detached(priority: .userInitiated) { [pid = c.frontAtLook] in
+                Toggles.around(point, pid: pid, opens: Toggles.isBox(element))
+            }.value
+            guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
+        }
         let batch = await executor.run(lines, on: frame, step: step, witness: click.witness, edit: edit)
         if ["click", "double_click"].contains(call.name), batch.touchedDesktop {
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
@@ -3862,7 +4194,7 @@ import ImageIO
             for: request + steerLog + Self.piskelInFront(), displays: Displays.all().count,
             spreadsheet: executor.background == nil && spreadsheetInFront() != nil,
             finder: executor.background == nil && finderInFront() != nil)
-        guard backgroundTurn != nil else { return tools + extraTools() }
+        guard backgroundTurn != nil else { return tools + (takesNotes ? [Notebook.tool] : []) + liveTools() + extraTools() }
         let browser = executor.background.map { Browser.isBrowser($0.name) } ?? false
         return tools.filter {
             guard let function = $0["function"] as? [String: Any], let name = function["name"] as? String else { return false }

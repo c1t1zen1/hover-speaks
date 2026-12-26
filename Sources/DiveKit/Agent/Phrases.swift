@@ -57,6 +57,9 @@ import Foundation
 
     nonisolated static func inFrench(_ english: String) -> String {
         if let exact = sentences[english] { return exact }
+        if let notes = english.range(of: Notebook.partial) {
+            return inFrench(String(english[..<notes.lowerBound])) + " Voici ce que j’avais trouvé :\n" + english[notes.upperBound...]
+        }
         for (pattern, french) in forms {
             guard let range = english.range(of: pattern, options: .regularExpression), range == english.startIndex..<english.endIndex else { continue }
             let out = english.replacingOccurrences(of: pattern, with: french, options: .regularExpression)
@@ -68,6 +71,8 @@ import Foundation
     }
 
     private nonisolated static let sentences: [String: String] = [
+        "Watching": "Je surveille", Watch.hidden: "Laissez un coin de la fenêtre visible, pour que je puisse la surveiller",
+        "Reacting": "Je réagis à ce qui bouge",
         "Working": "Je m’en occupe", "Waiting for you": "J’ai besoin de vous", "Hearing you…": "Je vous écoute…", "talk to steer": "parlez pour me guider",
         "paused": "en pause", "Cancel": "Annuler", "Now": "Maintenant", "Paste": "Coller", "Run once": "Exécuter une fois",
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
@@ -77,10 +82,12 @@ import Foundation
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
         "You pressed Esc twice.": "Vous avez appuyé deux fois sur Échap.", "You pressed ⌘⇧.": "Vous avez appuyé sur ⌘⇧.",
         "Stopped from the Dock.": "Arrêté depuis le Dock.",
-        "Stopped from the menu.": "Arrêté depuis le menu.", "You said stop.": "Vous avez dit stop.",
+        "Stopped from the menu.": "Arrêté depuis le menu.",
+        "You pressed Stop.": "Vous avez appuyé sur Stop.", "Stop the task": "Arrêter la tâche", "You said stop.": "Vous avez dit stop.",
         "You took the mouse or the keyboard.": "Vous avez repris la souris ou le clavier.",
         "I could not see the screen (Screen Recording may be off for Hover).":
             "Je n’ai pas pu voir l’écran (l’enregistrement de l’écran est peut-être désactivé pour Hover).",
+        "The Mac is locked, so I stopped. Unlock it and ask again.": "Le Mac est verrouillé, je me suis arrêté. Déverrouillez-le et redemandez.",
         "Screen capture unavailable.": "La capture de l’écran n’est pas disponible.",
         "I kept scrolling through the same views without making progress.": "Je faisais défiler les mêmes pages sans avancer.",
         "I was going round in circles: the same action kept doing nothing on screen.": "Je tournais en rond : la même action ne changeait rien à l’écran.",

@@ -333,7 +333,7 @@ public enum InkEvent: Sendable {
 
     /// Hover's last click in a page, for text that no readable field takes. Forgotten as soon as
     /// something else can have moved the focus: an address, a shortcut, a button, the user.
-    private var pageClick: PageEdit.Click?
+    private var pageClick: PageEdit.Click? { didSet { FieldText.clicked = pageClick?.point } }
     /// The last text typed that could not be read back.
     private var lastUnread: String?
     private func trackPage(_ command: Command, witness: ClickWitness?) {
@@ -546,7 +546,7 @@ public enum InkEvent: Sendable {
             guard let d = ScreenCapture.displays().first(where: { $0.id == id }) else {
                 throw InputError("No display \(id). Use an ID from the display list.")
             }
-            await input.move(to: CGPoint(x: d.frame.midX, y: d.frame.midY), speed: .fast)
+            await input.move(to: CGPoint(x: d.frame.midX, y: d.frame.midY))
             focus = nil
             return "the next screenshot shows display \(id)"
         case .confirm(_, let x, let y, let text):  // no time limit: the action waits for the user

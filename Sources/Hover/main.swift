@@ -108,6 +108,8 @@ import DiveKit
             return true
         }
         orb.onMic = { [weak self] in self?.toggleVoice() }
+        orb.canStop = { [weak self] in self?.agent.hasTask ?? false }
+        orb.onStop = { [weak self] in self?.stopAlone("Stopped with the button") }
         orb.onQuit = { NSApp.terminate(nil) }
         orb.onMenu = { [weak self] in
             let menu = NSMenu()
@@ -401,7 +403,7 @@ import DiveKit
     static let stopReasons: [String: String] = [
         "Escape pressed twice": "You pressed Esc twice.", "Stop shortcut pressed": "You pressed ⌘⇧.",
         "Stopped from the Dock": "Stopped from the Dock.",
-        "Stopped from the menu": "Stopped from the menu.", "Stopped": "You said stop.",
+        "Stopped from the menu": "Stopped from the menu.", "Stopped with the button": "You pressed Stop.", "Stopped": "You said stop.",
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
     ]
 
@@ -603,29 +605,10 @@ import DiveKit
         let recording = app.addItem(withTitle: "Record Tasks on This Mac", action: #selector(toggleRecording), keyEquivalent: "")
         recording.state = TaskLog.level == .debug ? .on : .off
         app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        let sens = NSMenuItem(title: "Voice Sensitivity", action: nil, keyEquivalent: "")
-        let sensMenu = NSMenu()
-        for (level, title) in [
-            (VoiceGate.Sensitivity.low, "Low: only a clear voice close by"),
-            (.medium, "Medium"),
-            (.high, "High: soft voice, quiet room"),
-        ] {
-            let item = NSMenuItem(title: title, action: #selector(setSensitivity(_:)), keyEquivalent: "")
-            item.representedObject = level.rawValue
-            item.target = self
-            item.state = VoiceGate.Sensitivity.current == level ? .on : .off
-            sensMenu.addItem(item)
-        }
-        sensMenu.addItem(.separator())
-        let relearn = NSMenuItem(title: "Relearn My Voice Level", action: #selector(relearnVoice), keyEquivalent: "")
-        relearn.target = self
-        sensMenu.addItem(relearn)
-        sens.submenu = sensMenu
         let speechItem = NSMenuItem(title: "Speech", action: nil, keyEquivalent: "")
         speechItem.submenu = speechMenu()
         app.addItem(.separator())
         app.addItem(speechItem)
-        app.addItem(sens)
         let input = NSMenuItem(title: "Spoken Input", action: nil, keyEquivalent: "")
         let languages = NSMenu(title: input.title)
         for (code, title) in [("", "Automatic")] + SpokenLanguage.all {
@@ -660,6 +643,7 @@ import DiveKit
             i.target = self
         }
         appItem.submenu = app
+        SetupWindowController.shared.model.menu = app.items
         // Edit menu so ⌘V/⌘A work in the request field.
         let editItem = NSMenuItem(); main.addItem(editItem)
         let edit = NSMenu(title: "Edit")
@@ -738,14 +722,6 @@ import DiveKit
         orb.say("Speech: \(sender.title)", quiet: true, hold: 3)
     }
 
-    @objc func setSensitivity(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String else { return }
-        Preferences.voiceSensitivity = raw
-        agent.retuneVoice()
-        buildMenu()
-        orb.say("Voice sensitivity: \(raw)", quiet: true, hold: 3)
-    }
-
     @objc func setSpokenInput(_ sender: NSMenuItem) {
         guard let code = sender.representedObject as? String, code != SpokenLanguage.chosen ?? "" else { return }
         if agent.voiceActive { confirm.finish(false); agent.stop("Spoken input changed") }
@@ -764,17 +740,14 @@ import DiveKit
             quiet: true, hold: 3)
     }
 
-    @objc func relearnVoice() {
-        Preferences.forgetVoiceLevels()
-        agent.retuneVoice()
-        orb.say("Holo will relearn your voice", quiet: true, hold: 3)
-    }
-
     @objc func stopFromDock() { confirm.finish(false); agent.stop("Stopped from the Dock") }
     @objc func clearInk() { ink.handle(.clear(id: nil)) }
 
     @objc func openBar() { orb.type() }
     @objc func stopTask() { confirm.finish(false); agent.stop("Stopped from the menu") }
+    @objc func stopTaskAlone() { stopAlone("Stopped from the menu") }
+    /// With the microphone on, Hover goes on listening.
+    private func stopAlone(_ reason: String) { confirm.finish(false); agent.stopTask(reason) }
     @objc func stopFromShortcut() { confirm.finish(false); agent.stop("Stop shortcut pressed") }
 
     private func prepare() { if Terms.accepted { agent.prepare() } }
