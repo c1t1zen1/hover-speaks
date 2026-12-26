@@ -1,4 +1,4 @@
-import CoreGraphics
+import ApplicationServices
 import Foundation
 @testable import DiveKit
 
@@ -32,4 +32,12 @@ import Foundation
     check(whole == ["appendtext butter"], "nor for the end of the text: \(whole)")
     let elsewhere = await sent(there, nil)
     check(elsewhere == ["click 180,300", "type butter"], "another field gets its click: \(elsewhere)")
+}
+
+/// What Accessibility answers, as the click reads it.
+func controlAnswerChecks() {
+    check(AXRead.Miss(.cannotComplete) == .slow, "no answer in time is not an empty place")
+    for error in [AXError.invalidUIElement, .noValue, .attributeUnsupported, .notImplemented, .apiDisabled, .failure] {
+        check(AXRead.Miss(error) == .nothing, "\(error.rawValue) is an answer")
+    }
 }

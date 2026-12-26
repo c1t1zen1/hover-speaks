@@ -170,6 +170,8 @@ public enum InkEvent: Sendable {
         }
     }
 
+    /// Whether the picture around a point is still the one Holo saw. Nil when there is no live picture.
+    var looksSame: ((Frame, _ x: Double, _ y: Double) -> Bool?)?
     /// Why a line of a script must not run. An agent step has its own checks.
     var refusal: ((String) async -> String?)?
     /// Where the sound plays now. A self-test sets its own.
@@ -498,7 +500,8 @@ public enum InkEvent: Sendable {
                 clipboard.willClick()
                 if let witness {
                     try await input.checkedClick(p, button: button, count: count, holding: holding) { actual in
-                        try await witness.validate(at: actual)
+                        try await witness.validate(
+                            at: actual, looksSame: { self.looksSame?(frame, x, y) }, told: { self.log?.event($0.event, metrics: $1) })
                         guard !self.userInterrupted, !self.heldForVoice else { throw InputError("Interrupted during target validation.") }
                     }
                 } else {

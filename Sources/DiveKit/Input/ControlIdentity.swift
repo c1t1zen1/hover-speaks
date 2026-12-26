@@ -94,12 +94,35 @@ enum AXRead {
     static func enabled(_ answer: AXError, _ value: CFTypeRef?) -> Bool {
         value as? Bool ?? [.attributeUnsupported, .noValue].contains(answer)
     }
-    static func read(_ ref: AXUIElement, forBackground: Bool = false) -> ControlIdentity? {
+    /// Why there is no answer. A busy app is not one without a control there. `cannotComplete` is not always a late answer, but it never
+    /// says what is there: asking again and comparing the picture is right for it too.
+    enum Miss: Error {
+        case slow, nothing
+        init(_ error: AXError) { self = error == .cannotComplete ? .slow : .nothing }
+    }
+    static func read(_ ref: AXUIElement, forBackground: Bool = false) -> ControlIdentity? { try? look(ref, forBackground: forBackground).get() }
+
+    /// The control, or why it cannot be read. One late answer is enough for `.slow`: a control without its name or its state would pass
+    /// for another one.
+    static func look(_ ref: AXUIElement, forBackground: Bool = false) -> Result<ControlIdentity, Miss> {
         AXUIElementSetMessagingTimeout(ref, 0.045)
-        guard let owner = pid(ref), let frame = rect(ref) else { return nil }
+        var late = false
+        func attr(_ ref: AXUIElement, _ key: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard !late else { return nil }
+            let answer = AXUIElementCopyAttributeValue(ref, key as CFString, &value)
+            late = answer == .cannotComplete
+            return answer == .success ? value : nil
+        }
+        func string(_ ref: AXUIElement, _ key: String) -> String { (attr(ref, key) as? String) ?? "" }
+        guard let owner = pid(ref) else { return .failure(.nothing) }
         let role = string(ref, kAXRoleAttribute)
-        guard !role.isEmpty else { return nil }
+        guard !role.isEmpty else { return .failure(late ? .slow : .nothing) }
         let subrole = string(ref, kAXSubroleAttribute)
+        guard !late, let frame = rect(ref) else {
+            _ = attr(ref, kAXPositionAttribute)  // `rect` does not say why it failed
+            return .failure(late ? .slow : .nothing)
+        }
         let sensitive = (role + subrole).lowercased()
         let secure = sensitive.contains("secure") || sensitive.contains("password")
         var label = ""
@@ -110,15 +133,17 @@ enum AXRead {
             }
         }
         var on: CFTypeRef?
-        let enabled = enabled(AXUIElementCopyAttributeValue(ref, kAXEnabledAttribute as CFString, &on), on)
+        let answer = AXUIElementCopyAttributeValue(ref, kAXEnabledAttribute as CFString, &on)
+        let enabled = enabled(answer, on)
         var control = ControlIdentity(
             pid: owner, role: role, label: label, frame: frame,
             identifier: string(ref, kAXIdentifierAttribute), subrole: subrole, enabled: enabled)
-        guard !secure else { return control }
+        guard !secure else { return .success(control) }
         if control.isToggle {
             control.state = (attr(ref, kAXValueAttribute) as? NSNumber)?.stringValue
         }
-        guard forBackground else { return control }
+        guard !late, answer != .cannotComplete else { return .failure(.slow) }
+        guard forBackground else { return .success(control) }
         if control.isField {
             var settable = DarwinBoolean(false)
             control.canSetValue = AXUIElementIsAttributeSettable(ref, kAXValueAttribute as CFString, &settable) == .success && settable.boolValue
@@ -129,7 +154,7 @@ enum AXRead {
                 control.canPress = (actions as? [String])?.contains(kAXPressAction) == true
             }
         }
-        return control
+        return late ? .failure(.slow) : .success(control)
     }
 }
 
@@ -139,48 +164,88 @@ struct ClickWitness: @unchecked Sendable {
     let ref: AXUIElement
     let identity: ControlIdentity
     let point: CGPoint
+    /// A safety rule needs to know this control right before the click (ControlSight.needsIdentity).
+    var strict = true
 
-    static func capture(_ point: CGPoint, pid: pid_t? = nil) -> Self? {
+    static func capture(_ point: CGPoint, pid: pid_t? = nil) -> Self? { try? look(point, pid: pid).get() }
+
+    /// The control at a point, or why there is none. A busy app is asked `again` as many times. `walk`: seconds to climb to the control.
+    static func look(_ point: CGPoint, pid: pid_t? = nil, again: Int = 0, walk: TimeInterval = 0.055) -> Result<Self, AXRead.Miss> {
+        let seen = glance(point, pid: pid, walk: walk)
+        guard again > 0, case .failure(.slow) = seen else { return seen }
+        usleep(40_000)
+        return look(point, pid: pid, again: again - 1, walk: walk * 2)
+    }
+
+    private static func glance(_ point: CGPoint, pid: pid_t?, walk: TimeInterval) -> Result<Self, AXRead.Miss> {
         if let pid {
-            guard let element = AXTarget.element(at: point, pid: pid), element.pid == pid, element.actionable,
-                let id = AXRead.read(element.ref, forBackground: true), id.pid == pid, id.frame.contains(point)
-            else { return nil }
-            return Self(ref: element.ref, identity: id, point: point)
+            return AXTarget.hit(at: point, pid: pid).flatMap { element in
+                guard element.pid == pid, element.actionable else { return .failure(.nothing) }
+                return AXRead.look(element.ref, forBackground: true).flatMap { id in
+                    id.pid == pid && id.frame.contains(point) ? .success(Self(ref: element.ref, identity: id, point: point)) : .failure(.nothing)
+                }
+            }
         }
         var hit: AXUIElement?
-        let root = AXUIElementCreateSystemWide()
-        guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit) == .success,
-            var node = hit
-        else { return nil }
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.055
+        let answer = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+        guard answer == .success, var node = hit else { return .failure(.init(answer)) }
+        let deadline = ProcessInfo.processInfo.systemUptime + walk
         for _ in 0..<5 {
             AXUIElementSetMessagingTimeout(node, 0.04)
-            let role = AXRead.string(node, kAXRoleAttribute)
+            var value: CFTypeRef?
+            let answer = AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &value)
+            guard answer != .cannotComplete else { return .failure(.slow) }
+            let role = value as? String ?? ""
             if [
                 "AXButton", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXLink", "AXRadioButton",
                 "AXCheckBox", "AXSwitch", "AXTab", "AXMenuItem", "AXPopUpButton", "AXDisclosureTriangle",
             ].contains(role) {
-                guard let identity = AXRead.read(node), identity.frame.contains(point),
-                    identity.pid != ProcessInfo.processInfo.processIdentifier
-                else { return nil }
-                return Self(ref: node, identity: identity, point: point)
+                return AXRead.look(node).flatMap { [node] identity in
+                    guard identity.frame.contains(point), identity.pid != ProcessInfo.processInfo.processIdentifier else { return .failure(.nothing) }
+                    return .success(Self(ref: node, identity: identity, point: point))
+                }
             }
-            guard !["AXApplication", "AXWindow", "AXWebArea"].contains(role),
-                ProcessInfo.processInfo.systemUptime < deadline,
-                let parent = AXRead.node(node, kAXParentAttribute)
-            else { break }
-            node = parent
+            guard !["AXApplication", "AXWindow", "AXWebArea"].contains(role) else { break }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return .failure(.slow) }
+            var parent: CFTypeRef?
+            let up = AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent)
+            guard up == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return .failure(.init(up)) }
+            node = parent as! AXUIElement
         }
-        return nil
+        return .failure(.nothing)
     }
 
-    func validate(at actual: CGPoint) async throws {
-        guard hypot(point.x - actual.x, point.y - actual.y) <= 2 else { throw InputError("The pointer moved. Inspect the new screen.") }
-        let current = await Task.detached(priority: .userInitiated) { Self.capture(actual) }.value
-        try Task.checkCancellation()
-        guard let current, CFEqual(ref, current.ref), identity.unchanged(current.identity) else {
-            throw InputError("Control changed or disappeared. Nothing clicked. Check the current screen.")
+    /// The control under the pointer right before the press. A busy app gets `ControlSight.patience` seconds in all.
+    func sight(at actual: CGPoint, pid: pid_t? = nil) async -> (sight: ControlSight, asked: Int) {
+        let start = ProcessInfo.processInfo.systemUptime
+        var asked = 0
+        while true {
+            let walk = asked == 0 ? 0.055 : 0.2
+            let seen = await Task.detached(priority: .userInitiated) { Self.glance(actual, pid: pid, walk: walk) }.value
+            asked += 1
+            switch seen {
+            case .success(let now): return (CFEqual(ref, now.ref) && identity.unchanged(now.identity) ? .same : .different, asked)
+            case .failure(.nothing): return (.gone, asked)
+            case .failure(.slow):
+                guard ProcessInfo.processInfo.systemUptime - start < ControlSight.patience, !Task.isCancelled else { return (.slow, asked) }
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
         }
+    }
+
+    /// Throws unless the click can go. `looksSame` compares the picture, for an app that does not answer. `told` gets what was seen.
+    @MainActor func validate(
+        at actual: CGPoint, looksSame: () -> Bool? = { nil }, told: (ControlSight, TaskLog.Metrics) -> Void = { _, _ in }
+    ) async throws {
+        guard hypot(point.x - actual.x, point.y - actual.y) <= 2 else { throw InputError("The pointer moved. Inspect the new screen.") }
+        let start = ProcessInfo.processInfo.systemUptime
+        let (sight, asked) = await sight(at: actual)
+        try Task.checkCancellation()
+        let same = sight == .slow && !strict ? looksSame() : nil
+        let decision = sight.decision(looksSame: same, strict: strict)
+        let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        told(sight, .init(ms: ms, attempts: asked, ok: decision == .click, matched: same))
+        if case .refuse(let why) = decision { throw InputError(why) }
     }
 }
 
@@ -191,6 +256,8 @@ struct NativeClick: Sendable {
     let witness: ClickWitness?
     let correction: (x: Int, y: Int)?
     let blocked: Bool
+    /// The app did not answer in time.
+    var slow = false
 
     static func prepare(at point: CGPoint, label: String, frame: Frame, pid: pid_t?, correct: Bool) -> Self {
         let result = correct ? AXTarget.resolve(point: point, described: label, pid: pid) : nil
@@ -200,7 +267,9 @@ struct NativeClick: Sendable {
             guard let element = result.element, let grid = frame.grid(element.center) else { return rejected }
             let destination = frame.point(Double(grid.x), Double(grid.y))
             let number = AXTarget.number(in: label), byNumber = number != nil && number == AXTarget.number(in: element.name)
-            guard let bound = ClickWitness.capture(destination, pid: pid) else {
+            let seen = ClickWitness.look(destination, pid: pid, again: 3)
+            guard case .success(let bound) = seen else {
+                if case .failure(.slow) = seen { return Self(resolution: result, witness: nil, correction: nil, blocked: true, slow: true) }
                 // A table cell is not one of the controls a witness follows: the hit test decides.
                 guard byNumber, element.role == "AXCell", let there = AXTarget.element(at: destination, pid: pid), CFEqual(there.ref, element.ref)
                 else { return rejected }
@@ -211,7 +280,8 @@ struct NativeClick: Sendable {
             else { return rejected }
             return Self(resolution: result, witness: bound, correction: grid, blocked: false)
         }
-        let bound = ClickWitness.capture(point, pid: pid)
+        let seen = ClickWitness.look(point, pid: pid, again: result?.kind == .slow ? 0 : 1)
+        let bound = try? seen.get()
         if let result, result.kind == .confirmed, let element = result.element, let bound,
             !CFEqual(bound.ref, element.ref)
         {
@@ -219,6 +289,8 @@ struct NativeClick: Sendable {
         }
         if result?.kind == .ambiguous { return rejected }
         if bound?.conflicts(with: label) == true { return rejected }
-        return Self(resolution: result, witness: bound, correction: nil, blocked: false)
+        var slow = false
+        if case .failure(.slow) = seen { slow = true }
+        return Self(resolution: result, witness: bound, correction: nil, blocked: false, slow: slow)
     }
 }

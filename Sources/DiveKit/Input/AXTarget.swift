@@ -73,20 +73,26 @@ public enum AXTarget {
     /// The element at a global point: the app's own answer when `pid` is given (it answers even when another
     /// window covers the point), else whatever is on top there. Raised to the control it belongs to (the
     /// label inside a button is the button).
-    public static func element(at p: CGPoint, pid: pid_t? = nil) -> AXElement? {
+    public static func element(at p: CGPoint, pid: pid_t? = nil) -> AXElement? { try? hit(at: p, pid: pid).get() }
+
+    /// `element`, or why there is none: a busy app that did not answer in time is not an empty place.
+    static func hit(at p: CGPoint, pid: pid_t? = nil) -> Result<AXElement, AXRead.Miss> {
         let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(root, hitTimeout)
         var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(root, Float(p.x), Float(p.y), &hit) == .success, let hit else { return nil }
+        let answer = AXUIElementCopyElementAtPosition(root, Float(p.x), Float(p.y), &hit)
+        guard answer == .success, let hit else { return .failure(.init(answer)) }
         AXUIElementSetMessagingTimeout(hit, hitTimeout)
         var owner: pid_t = 0
         AXUIElementGetPid(hit, &owner)
         // Hover's own overlays (the orb, the companion) are not what Holo aims at: the app beneath them answers.
         if pid == nil, owner == ProcessInfo.processInfo.processIdentifier {
-            guard let below = appBelow(p) else { return nil }
-            return element(at: p, pid: below)
+            guard let below = appBelow(p) else { return .failure(.nothing) }
+            return self.hit(at: p, pid: below)
         }
-        return control(from: hit)
+        if let element = control(from: hit) { return .success(element) }
+        var role: CFTypeRef?
+        return .failure(.init(AXUIElementCopyAttributeValue(hit, kAXRoleAttribute as CFString, &role)))
     }
 
     /// The process whose control is at a point.
@@ -254,7 +260,7 @@ public enum AXTarget {
     // MARK: the click
 
     public struct Resolution: Sendable {
-        public enum Kind: String, Sendable { case confirmed, snapped, ambiguous, mismatch, unnamed, none }
+        public enum Kind: String, Sendable { case confirmed, snapped, ambiguous, mismatch, unnamed, none, slow }
         public var kind: Kind
         /// The control that takes the click (the one at the point, or the one snapped to).
         public var element: AXElement?
@@ -268,9 +274,12 @@ public enum AXTarget {
         let t0 = ProcessInfo.processInfo.systemUptime
         func ms() -> Double { (ProcessInfo.processInfo.systemUptime - t0) * 1000 }
         // Right after a page changed, WebKit rebuilds its tree and a hit test can fail once.
-        var first = element(at: p, pid: pid)
-        if first == nil, pid != nil { usleep(40_000); first = element(at: p, pid: pid) }
-        guard let hit = first else { return Resolution(kind: .none, ms: ms()) }
+        var first = self.hit(at: p, pid: pid)
+        if case .failure(let miss) = first, pid != nil || miss == .slow { usleep(40_000); first = self.hit(at: p, pid: pid) }
+        guard case .success(let hit) = first else {
+            if case .failure(.slow) = first { return Resolution(kind: .slow, ms: ms()) }
+            return Resolution(kind: .none, ms: ms())
+        }
         if hit.actionable {
             if exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
             // A control without a name (an icon button): Holo aimed at it, pixels decide.

@@ -88,3 +88,29 @@ func caretAimChecks() {
         check(!CaretAim.atCursor(request), "not at the cursor: \(request)")
     }
 }
+
+// MARK: a slow app is not a control that is gone
+
+func controlSightChecks() {
+    func goes(_ sight: ControlSight, _ same: Bool?, strict: Bool = false) -> Bool { sight.decision(looksSame: same, strict: strict) == .click }
+    for strict in [true, false] {
+        for same in [nil, true, false] as [Bool?] {
+            check(goes(.same, same, strict: strict), "the control Hover chose is clicked")
+            check(!goes(.different, same, strict: strict) && !goes(.gone, same, strict: strict), "a control that changed or left is not, whatever the picture")
+        }
+    }
+    check(goes(.slow, true), "no answer in time, and the target looks as it did: the click goes")
+    check(!goes(.slow, false) && !goes(.slow, nil), "not when the picture changed, or when there is none")
+    check([nil, true, false].allSatisfy { !goes(.slow, $0, strict: true) }, "a send, a delete or an order is not clicked on its looks")
+    let told = Set(
+        [ControlSight.gone, .slow].flatMap { sight in [true, false].map { sight.decision(looksSame: false, strict: $0) } }.map { "\($0)" })
+    check(told.count == 3, "Holo is told which it was: \(told.sorted())")
+    typealias S = ControlSight
+    check(S.needsIdentity(risky: true, mayMatter: false, judgedHarmless: true), "a risky name needs the control even when Holo sees no harm")
+    check(S.needsIdentity(risky: false, mayMatter: true, judgedHarmless: false), "so does an icon that nobody could judge")
+    check(
+        !S.needsIdentity(risky: false, mayMatter: true, judgedHarmless: true) && !S.needsIdentity(risky: false, mayMatter: false, judgedHarmless: false),
+        "a plain click does not")
+    check(S.allCases.map(\.event) == ["controlSame", "controlDifferent", "controlGone", "controlSlow"], "one event for each in the log, without a name")
+    check(S.patience <= 0.6, "a click never waits long")
+}

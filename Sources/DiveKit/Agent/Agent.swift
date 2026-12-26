@@ -226,6 +226,10 @@ import ImageIO
         executor.onConfirm = { [guardrail] text, point in
             await guardrail.asks.ask(.init(text: text, detail: "", point: point, french: false, effect: nil)) == .yes
         }
+        executor.looksSame = { [weak self] seen, x, y in
+            guard let s = self?.screen, s.running, s.displayID == seen.displayID, let now = s.frame() else { return nil }
+            return !ClickGuard.moved(seen: seen, now: now, x: x, y: y)
+        }
         lastOtherApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -3707,9 +3711,10 @@ import ImageIO
                     await ClickGuard.words { ClickGuard.text(at: target.x, target.y, in: seen) ?? "" }
                 }
             }
+            if native.slow { log?.event("controlSlowToName", metrics: .init(step: step, ok: !native.blocked)) }
             if native.blocked {
                 log?.event("controlMismatch", metrics: .init(step: step))
-                turn.outputs.append("Target unavailable, ambiguous or changed. Inspect a fresh image.")
+                turn.outputs.append(native.slow ? ControlSight.unchecked : "Target unavailable, ambiguous or changed. Inspect a fresh image.")
                 turn.failed = true
                 turn.needsFreshFrame = true
                 return .next
@@ -3725,6 +3730,8 @@ import ImageIO
                     turn.needsFreshFrame = true
                     return .next
                 }
+                // The text that follows checks its field again (FieldText.BoundEdit).
+                if call.name == "write" { click.witness?.strict = false }
                 log?.event("controlBound", metrics: .init(step: step), debug: ["role": control.role])
             }
         }
@@ -3841,6 +3848,9 @@ import ImageIO
             log?.event("judgeSkipped", metrics: .init(step: step, readMs: travelMs), debug: ["words": words ?? ""])
         }
         click.asksFirst = matters && RiskJudge.asksFirst(click.verdict)
+        click.witness?.strict = ControlSight.needsIdentity(
+            risky: orders || click.pastes || labels.contains { $0.map(HoloTools.isRisky) == true || Reservation.books($0) }, mayMatter: matters,
+            judgedHarmless: click.judged && !click.irreversible && !click.asksFirst)
         return nil
     }
 
