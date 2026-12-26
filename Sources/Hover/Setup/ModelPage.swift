@@ -140,7 +140,7 @@ struct ModelPage: View {
     private func load() {
         let server = ModelServer.current
         if let base = server.base {
-            inUse = Preferences.modelSource.flatMap(Source.init) ?? (ServerAddress.isNear(base) ? .local : .provider)
+            inUse = Preferences.modelSource.flatMap(Source.init(rawValue:)) ?? (ServerAddress.isNear(base) ? .local : .provider)
             if inUse == .h { inUse = ServerAddress.isNear(base) ? .local : .provider }
             address = base.absoluteString
             name = server.model ?? ""
