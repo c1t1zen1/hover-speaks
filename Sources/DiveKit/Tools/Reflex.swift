@@ -53,7 +53,10 @@ struct Reflex: Equatable {
                 guard !Self.taken.contains(name) else { throw InputError("“\(name)” is already something in see: choose another name.") }
                 guard let x = number(thing["x"]), let y = number(thing["y"]) else { throw InputError("Point at \(name) with x and y.") }
                 guard zone.insetBy(dx: -10, dy: -10).contains(CGPoint(x: x, y: y)) else { throw InputError("\(name) is outside the zone.") }
-                things.append(.init(name: name, x: (x - zone.minX) / zone.width * 100, y: (y - zone.minY) / zone.height * 100))
+                // Doubles throughout: an older compiler finds a mix with CGFloat ambiguous.
+                let across: Double = (x - Double(zone.minX)) / Double(zone.width) * 100
+                let down: Double = (y - Double(zone.minY)) / Double(zone.height) * 100
+                things.append(.init(name: name, x: across, y: down))
             }
             guard !things.isEmpty else { throw InputError("reflex needs things: point at what the code speaks of.") }
             guard Set(things.map(\.name)).count == things.count else { throw InputError("Two things have the same name.") }
