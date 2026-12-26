@@ -37,11 +37,11 @@ enum ControlChoice {
         hypot(max(frame.minX - p.x, 0, p.x - frame.maxX), max(frame.minY - p.y, 0, p.y - frame.maxY))
     }
 
-    /// What Holo is told when several controls have the name it gave: where they are, on its own grid, the nearest first.
-    static func places(_ points: [(x: Int, y: Int)]) -> String? {
+    /// What Holo is told when several controls have the name it gave: where they are, in its own numbers, the nearest first.
+    static func places(_ points: [String]) -> String? {
         guard points.count > 1 else { return nil }
-        let first = points.prefix(8).map { "\($0.x),\($0.y)" }
-        let list = points.count > 8 ? first.joined(separator: ", ") + "…" : first.dropLast().joined(separator: ", ") + " and " + first[first.count - 1]
+        let first = points.prefix(8)
+        let list = points.count > 8 ? first.joined(separator: ", ") + "…" : first.dropLast().joined(separator: ", ") + " and " + points[points.count - 1]
         return "Nothing clicked: \(points.count) controls here have that name, at \(list). Click the one you mean, at its own place."
     }
 }

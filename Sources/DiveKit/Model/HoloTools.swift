@@ -259,12 +259,14 @@ public enum HoloTools {
     }
 
     /// What the model is told of such a point, so that it can put it right.
-    static func offScreen(_ x: Double, _ y: Double) -> String {
+    static func offScreen(_ x: Double, _ y: Double, grid: Bool) -> String {
+        guard grid else { return "That point is not on the screenshot." }  // the numbers are not the model's own
         func number(_ value: Double) -> String { value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(value) }
         return "x and y go from 0 to 1000 across the screenshot; \(number(x)),\(number(y)) is not on it."
     }
 
-    public static func translate(name: String, args: [String: Any]) -> Step {
+    /// `grid`: the model wrote these points itself, and not in another scale.
+    public static func translate(name: String, args: [String: Any], grid: Bool = true) -> Step {
         var step = Step()
         func num(_ key: String) -> Double? {
             if let d = args[key] as? Double { return d }
@@ -281,7 +283,7 @@ public enum HoloTools {
 
         // Never a click at the edge in place of a point that is not on the screen, nor a drag to it.
         for (kx, ky) in [("x", "y"), ("x1", "y1"), ("x2", "y2")] {
-            if let x = num(kx), let y = num(ky), onScreen(x, y) == nil { step.error = offScreen(x, y); return step }
+            if let x = num(kx), let y = num(ky), onScreen(x, y) == nil { step.error = offScreen(x, y, grid: grid); return step }
         }
 
         switch name {

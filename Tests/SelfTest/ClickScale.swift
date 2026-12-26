@@ -23,6 +23,27 @@ func clickScaleChecks() {
 
     jpegSizeChecks()
     onGridChecks()
+    shownChecks()
+}
+
+/// A place that Hover writes for the model, and what comes of it when the model copies it.
+private func shownChecks() {
+    let size = CGSize(width: 1120, height: 727)
+    check(ClickScale.grid.shown(499.6, 1000, picture: size) == "500,1000", "the grid's own numbers")
+    check(ClickScale.pixels.shown(500, 1000, picture: size) == "560,727", "pixels of the screenshot")
+    check(ClickScale.unit.shown(500, 1000, picture: size) == "0.500,1.000", "from 0 to 1")
+    check(ClickScale.pixels.shown(500, 40, picture: .zero) == "500,40", "without a screenshot, the grid")
+    check(ClickScale.pixels.shown(.nan, .infinity, picture: size) == "?,?", "what is no number does not crash")
+    for scale in [ClickScale.grid, .pixels, .unit] {
+        for x in stride(from: 0.0, through: 1000, by: 37) {
+            let words = scale.shown(x, 1000 - x, picture: size).split(separator: ",")
+            let arguments = "{\"x\": \(words[0]), \"y\": \(words[1])}"
+            let back = scale.onGrid(arguments, tool: "click", picture: (1120, 727)) ?? arguments
+            let point = (try? JSONSerialization.jsonObject(with: Data(back.utf8))) as? [String: Any]
+            let at = (ClickScale.number(point?["x"]) ?? -1, ClickScale.number(point?["y"]) ?? -1)
+            check(abs(at.0 - x) <= 1 && abs(at.1 - (1000 - x)) <= 1, "copied in \(scale), \(words) comes back to \(x),\(1000 - x): \(at)")
+        }
+    }
 }
 
 /// The headers of a JPEG: the segments given, then a frame header for this size.

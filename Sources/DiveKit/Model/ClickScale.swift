@@ -25,6 +25,17 @@ public enum ClickScale: String, Sendable {
         }
     }
 
+    /// A place on the grid in this scale's own numbers: how a model that counts this way is told of it. It may use them in its next call.
+    /// `picture`: the size of the screenshot; without one, as on the grid.
+    func shown(_ x: Double, _ y: Double, picture: CGSize) -> String {
+        func whole(_ value: Double) -> String { value.isFinite && abs(value) < 1e9 ? String(Int(value.rounded())) : "?" }
+        switch self {
+        case .unit: return String(format: "%.3f,%.3f", x / 1000, y / 1000)
+        case .pixels where picture.width > 0 && picture.height > 0: return whole(x * picture.width / 1000) + "," + whole(y * picture.height / 1000)
+        case .grid, .pixels: return whole(x) + "," + whole(y)
+        }
+    }
+
     /// The arguments of a call with their points on the grid; nil when they stay as written. `picture`: the size of the
     /// screenshot the model saw.
     func onGrid(_ arguments: String, tool: String, picture: (width: Int, height: Int)?) -> String? {

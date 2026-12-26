@@ -143,6 +143,7 @@ Run the examples from the repository root.
     --runs 6 --target 444,258,521,338
 bench/make-speech.sh      # the spoken requests, once, with the voices of this Mac
 .build/swiftc/release/HoverBench --ears bench/e2e/samantha-00.aiff --locale en-US
+.build/swiftc/release/HoverBench --voices "Hello" --locale en-US    # both ways to an Apple voice, timed; nothing is played
 ```
 
 The image benchmark accepts `--model`, `--thinking` and `--width`.

@@ -186,6 +186,12 @@ public final class HoloClient: @unchecked Sendable {
     /// The user's own server for `model`, if it has one here.
     func ownBase(_ model: String) -> URL? { Self.modelServer(model) ?? server.base }
 
+    /// How the model that answers now counts places. While H stands in for the user's server, its grid.
+    var clicks: ClickScale {
+        guard let own = server.base, let model = server.model, !(server.fallbackToH && Self.isDown(own)) else { return .grid }
+        return Preferences.facts(own, model: model).clicks
+    }
+
     /// Where a short check goes on the user's server, and by what name: H's model names mean nothing there.
     func ownTarget(_ model: String) -> (url: URL, model: String)? {
         let name = HoloModels.hosted.contains(model) ? server.model ?? model : model

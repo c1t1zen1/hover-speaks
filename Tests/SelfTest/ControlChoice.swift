@@ -34,11 +34,11 @@ func controlChoiceChecks() {
     check(pick([box(0, 0, 0, 0), box(100)], 90) == 1, "a control without a size is no target")
     check(pick([box(.nan), box(100)], 90) == 1, "nor one whose place cannot be read")
 
-    check(ControlChoice.places([]) == nil && ControlChoice.places([(312, 440)]) == nil, "nothing to choose from")
+    check(ControlChoice.places([]) == nil && ControlChoice.places(["312,440"]) == nil, "nothing to choose from")
     check(
-        ControlChoice.places([(312, 440), (312, 520)])
+        ControlChoice.places(["312,440", "312,520"])
             == "Nothing clicked: 2 controls here have that name, at 312,440 and 312,520. Click the one you mean, at its own place.",
         "Holo is told where each one is")
-    let many = ControlChoice.places((1...12).map { ($0, $0) }) ?? ""
+    let many = ControlChoice.places((1...12).map { "\($0),\($0)" }) ?? ""
     check(many.contains("12 controls") && many.contains("8,8") && !many.contains("9,9"), "the first eight: \(many)")
 }

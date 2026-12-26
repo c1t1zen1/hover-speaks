@@ -66,8 +66,8 @@ enum Seek {
             + "If it did not react, it is not at that point, or the player hides its controls: move_to the middle of the video, look again, and click it only where you see it."
     }
 
-    static func unmoved(_ click: PointerAction) -> String {
-        "The screen around \(Int(click.x1)),\(Int(click.y1)) barely changed. " + advice(click.element)
+    static func unmoved(_ click: PointerAction, at place: String) -> String {
+        "The screen around \(place) barely changed. " + advice(click.element)
     }
 
     /// Nothing moved on the row of a bar just clicked, whatever plays above or below it.

@@ -31,6 +31,13 @@ The model must read pictures and call tools:
 
 No H account is needed. Hover uses that one model, with no per-minute limit and no race between models.
 
+**Test** sends no picture of your screen. It asks for the list of models, then for a tool call, then for a click on two coloured
+squares of a drawn picture. Models count positions in different ways: from 0 to 1000 as Hover asks, in pixels of the picture, or
+from 0 to 1. Hover notes which one yours uses and converts its clicks before any safety check. A model that misses the squares
+cannot be chosen: it would click in the wrong place. If you chose your model before this test existed, or set it from a terminal,
+press Test and Use once: until then its clicks are read on the 0 to 1000 scale. The code that a model writes for its own tools
+always uses that scale. A server that shrinks pictures before the model sees them can shift pixel positions a little.
+
 - **Addresses.** `http` is accepted for this Mac and private network addresses (and names such as `jetson.local`). Elsewhere it must be `https`.
   A redirect to another server is not followed.
 - **Key.** Saved in the Vault for that address, and sent to that server only. Your H key is only sent to H.

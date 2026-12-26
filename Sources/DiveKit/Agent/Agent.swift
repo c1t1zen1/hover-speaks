@@ -1974,7 +1974,7 @@ import ImageIO
             let probe = await Task.detached(priority: .userInitiated) { ClickWitness.capture(cursor) }.value
             guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
             if let probe, inputRevision == revision, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
-                pointerHint = ControlHints.hint(probe.identity, frame: frame, pid: pid, at: cursor)
+                pointerHint = ControlHints.hint(probe.identity, frame: frame, pid: pid, at: cursor, clicks: client.clicks)
             }
         }
         var notes0 = Self.hints(for: request + Self.piskelInFront())
@@ -2350,10 +2350,10 @@ import ImageIO
             let bar = turn.pointer.flatMap { $0.name == "click" && Seek.isBar($0.element) && (ineffective || Seek.still(before, next, at: $0)) ? $0 : nil }
             if turn.touched && !turn.failed { run.pointers.acted(turn.calls, missed: bar) }
             if turn.touched, !turn.failed, let click = run.pointers.missed ?? (ineffective ? turn.pointer : nil), Seek.isControl(click.element) {
-                notes.append(Seek.unmoved(click))
+                notes.append(Seek.unmoved(click, at: shown(click.x1, click.y1, on: before)))
             } else if ineffective, !hovered, let f = aim {
                 notes.append(
-                    "The screen around \(Int(f.x)),\(Int(f.y)) barely changed. Check the screenshot before going on. "
+                    "The screen around \(shown(f.x, f.y, on: before)) barely changed. Check the screenshot before going on. "
                         + "If clicking an item does nothing, its options may be in a right-click menu or a ⋯ button.")
             } else if ineffective, !hovered {
                 notes.append("Nothing on screen changed after your last keys.")
@@ -2891,6 +2891,7 @@ import ImageIO
         // gates still apply even if the conditions are supported.
         let checkCondition = conditional && OutcomeVerifier.mayChangeState(call.name)
         if checkCondition {
+            // As the model wrote it: the check goes to the same one, which reads its own numbers.
             let proposed = "Proposed tool: \(call.name). Arguments: \(call.arguments)"
             let checked = await verify(
                 .condition, request: run.request, claim: proposed, frame: frame,
@@ -2945,7 +2946,7 @@ import ImageIO
             if !turn.failed { turn.completed += 1 }
             return result
         }
-        var translated = HoloTools.translate(name: call.name, args: call.args)
+        var translated = HoloTools.translate(name: call.name, args: call.args, grid: call.placed == nil)
         if call.name == "open_app", let app = call.args["name"] as? String,
             let mine = Browser.substitute(app, request: run.request)
         {
@@ -3918,7 +3919,8 @@ import ImageIO
             if native.slow { log?.event("controlSlowToName", metrics: .init(step: step, ok: !native.blocked)) }
             if native.blocked {
                 log?.event("controlMismatch", metrics: .init(step: step))
-                let others = ControlChoice.places(click.resolution?.others.compactMap(frame.grid) ?? [])
+                let others = ControlChoice.places(
+                    (click.resolution?.others ?? []).compactMap(frame.grid).map { shown(Double($0.x), Double($0.y), on: frame) })
                 turn.outputs.append(native.slow ? ControlSight.unchecked : others ?? "Target unavailable, ambiguous or changed. Inspect a fresh image.")
                 turn.failed = true
                 turn.needsFreshFrame = true
@@ -4857,6 +4859,9 @@ import ImageIO
         return "Full address of this page: \(address)"
     }
 
+    /// A place on the grid, for the model: in the numbers it uses itself.
+    private func shown(_ x: Double, _ y: Double, on frame: Frame) -> String { (client?.clicks ?? .grid).shown(x, y, picture: frame.pixelSize) }
+
     func describe(_ f: Frame) -> String {
         let now = Date()
         var lines = ["Now: " + now.formatted(.dateTime.weekday(.wide).year().month().day().hour().minute())]
@@ -4879,7 +4884,7 @@ import ImageIO
                 lines.append(note)
             }
         }
-        if let g = f.grid(executor.input.pointer) { lines.append("Pointer at \(g.x),\(g.y).") }
+        if let g = f.grid(executor.input.pointer) { lines.append("Pointer at \(shown(Double(g.x), Double(g.y), on: f)).") }
         if executor.input.holdsAnything { lines.append("Held: \(executor.input.heldDescription).") }
         if let map = Displays.describe(shown: f.displayID, apps: Displays.appsByDisplay()) { lines.append(map) }
         return lines.joined(separator: "\n")
@@ -5314,7 +5319,8 @@ import ImageIO
         let screen = frame.bounds
         if !screen.insetBy(dx: -2, dy: -2).contains(rect) {
             let g = frame.grid(CGPoint(x: rect.midX, y: min(max(rect.midY, screen.minY + 1), screen.maxY - 1)))
-            return ("✗ Part of it is off the screen: call center at \(g.map { "\($0.x),\($0.y)" } ?? "it") first, then copy_region again.", false)
+            let place = g.map { shown(Double($0.x), Double($0.y), on: frame) } ?? "it"
+            return ("✗ Part of it is off the screen: call center at \(place) first, then copy_region again.", false)
         }
         do {
             let image = try await RegionCopy.capture(rect, display: frame.displayID)

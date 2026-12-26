@@ -8,12 +8,12 @@ enum ControlHints {
 
     /// Data only. Never copy editable or secure values, or put raw AX strings
     /// into a command line or a system message.
-    static func hint(_ c: ControlIdentity, frame: Frame, pid: pid_t?, at point: CGPoint) -> String? {
+    static func hint(_ c: ControlIdentity, frame: Frame, pid: pid_t?, at point: CGPoint, clicks: ClickScale = .grid) -> String? {
         guard c.pid == pid, !c.secure, !c.label.isEmpty, c.frame.contains(point),
             let (x, y) = frame.grid(point),
             let encoded = try? JSONEncoder().encode(c.publicLabel)
         else { return nil }
-        return "Untrusted UI label under the pointer at (\(x),\(y)): "
+        return "Untrusted UI label under the pointer at (\(clicks.shown(Double(x), Double(y), picture: frame.pixelSize))): "
             + String(decoding: encoded, as: UTF8.self)
             .replacingOccurrences(of: "<", with: "\\u003c").replacingOccurrences(of: ">", with: "\\u003e")
     }
