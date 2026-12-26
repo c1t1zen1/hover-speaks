@@ -31,7 +31,7 @@ final class SpeechPlayer: SpeechOutput, @unchecked Sendable {
             let mine = last
             player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 heard(true)
-                self?.queue.asyncAfter(deadline: .now() + 5) { if self?.last == mine { self?.close() } }
+                self?.queue.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.last == mine { self?.close() } }
             }
             if !player.isPlaying { player.play() }
         }
@@ -49,7 +49,7 @@ final class SpeechPlayer: SpeechOutput, @unchecked Sendable {
         (self.engine, self.player) = (engine, player)
         // Headphones came or went: what was playing is dropped, the next sentence goes to the new device.
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-            self?.queue.async { if self?.engine === engine, !engine.isRunning { self?.close() } }
+            self?.queue.async { [weak self] in if self?.engine === engine, !engine.isRunning { self?.close() } }
         }
         return player
     }
