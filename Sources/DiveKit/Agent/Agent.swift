@@ -103,6 +103,11 @@ import ImageIO
     /// Full text so far, only for a confirmed, direct question. The normal
     /// finished phase remains authoritative for the result and history.
     public var onAnswerPreview: ((String) -> Void)?
+    /// The quiet line of a finished task, "14 s · 6 steps · $0.004", shortly after its answer.
+    public var onCost: ((String) -> Void)?
+    /// The first model call made for the words of the next task to finish, a dropped guess included.
+    private var costFrom: TimeInterval?
+    private var stepsTaken = 0
     public internal(set) var running = false
     public let executor: Executor
     public private(set) var log: TaskLog?
@@ -839,6 +844,7 @@ import ImageIO
     public func stop(_ reason: String?) {
         if reason != nil { wait = OrderWait(); openRequests = [] }
         generation += 1
+        costFrom = nil
         endBackgroundTurn()
         backgroundActive = false
         backgroundRequest = nil
@@ -908,6 +914,27 @@ import ImageIO
         if !continuing { conversation = UUID().uuidString }
     }
 
+    /// Adds up what the task that just ended cost. Its answer is already out: the last usage reports are waited for here,
+    /// two seconds at most.
+    private func tellCost(since start: TimeInterval, startedAt: TimeInterval, gen: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let since = max(costFrom ?? start, start - 60)
+        costFrom = nil
+        let steps = stepsTaken, seconds = now - startedAt, french = Phrases.french, log = log, epoch = taskEpoch
+        Task { @MainActor [weak self] in
+            for _ in 0..<40 where CallMeter.shared.pending(since: since, until: now) { try? await Task.sleep(nanoseconds: 50_000_000) }
+            let cost = CallMeter.shared.take(since: since, until: now, prices: Preferences.prices)
+            var totals = TaskLog.Metrics()
+            totals.step = steps; totals.ms = Int(seconds * 1000)
+            totals.prompt = cost.tokens.prompt; totals.cached = cost.tokens.cached; totals.out = cost.tokens.completion
+            totals.calls = cost.calls; totals.unreported = cost.unreported; totals.usd = cost.dollars
+            log?.event("cost", metrics: totals)
+            // Another task has begun meanwhile: the line is not about what is on screen any more.
+            guard let self, self.isCurrent(gen), self.taskEpoch == epoch else { return }
+            self.onCost?(cost.line(seconds: seconds, steps: steps, french: french))
+        }
+    }
+
     private func typedSession(_ text: String, gen: Int, continuing: Bool = false) async {
         defer { if isCurrent(gen) { running = false; busy = false; endMonitoring() } }
         guard prepareSession(gen, task: text, continuing: continuing) else { return }
@@ -920,6 +947,7 @@ import ImageIO
         // work selects the target before starting capture, including for one-off requests.
         defer { if isCurrent(gen) { screen?.stop(); screen = nil } }
         busy = true
+        costFrom = t0; stepsTaken = 0
         let outcome = await work(text, gen: gen, start: t0, gate: nil)
         guard isCurrent(gen) else { return }
         if case .aborted = outcome { endedAt = nil } else { endedAt = ProcessInfo.processInfo.systemUptime }
@@ -928,6 +956,7 @@ import ImageIO
         case .failed(let m): fail(gen, m)
         case .aborted: break
         }
+        if case .aborted = outcome {} else { tellCost(since: t0, startedAt: t0, gen: gen) }
     }
 
     private static let speechUnanswered =
@@ -1414,6 +1443,7 @@ import ImageIO
 
     private func cancelRequest(_ why: String) {
         log?.event("cancel", ["reason": why])
+        costFrom = nil
         wait = OrderWait(); openRequests = []
         endedAt = nil
         taskMessage = nil
@@ -1437,6 +1467,7 @@ import ImageIO
         }
         let start = ProcessInfo.processInfo.systemUptime
         let mark = messages.count
+        costFrom = min(costFrom ?? wordsAt, wordsAt); stepsTaken = 0
         taskEpoch &+= 1
         current = Task { [weak self] in
             guard let self else { return }
@@ -1474,6 +1505,9 @@ import ImageIO
             case .aborted:
                 if self.messages.count > mark { self.messages.removeSubrange(mark...) }
             }
+            // A kept guess counts from the end of the user's turn, not from the guess.
+            let startedAt = gate == nil ? start : max(start, self.turnEnd ?? start)
+            if case .aborted = outcome {} else { self.tellCost(since: start, startedAt: startedAt, gen: gen) }
         }
     }
 
@@ -1882,6 +1916,7 @@ import ImageIO
                 if !steering.isEmpty { notes.append(takeSteering(&run)) }  // what they said meanwhile
             }
             run.step += 1
+            stepsTaken += 1
             if run.gate == nil {
                 WorkingMemory.boundHistory(&messages, after: run.taskIndex)
             }
@@ -1993,6 +2028,7 @@ import ImageIO
                 if case HoloClient.HoloError.rateLimited = error, turn.calls.isEmpty, rateRetries < 6 {
                     // Every model of the key is at its per-minute limit: wait for the first free slot.
                     run.step -= 1
+                    stepsTaken -= 1
                     messages.removeLast()
                     rateRetries += 1
                     let wait = min(20, pool.wait())
@@ -2014,6 +2050,7 @@ import ImageIO
                 // The user spoke before anything ran: ask again with their words, same screen.
                 restartRequested = false
                 run.step -= 1
+                stepsTaken -= 1
                 messages.removeLast()  // the observation; it is re-added with the steering
                 notes.append(takeSteering(&run))
                 continue
@@ -2033,6 +2070,7 @@ import ImageIO
                 // Nothing ran: Holo looks again once the user is done.
                 messages.removeLast()
                 run.step -= 1
+                stepsTaken -= 1
                 if let outcome = await waitForUser(at: check, frame: &frame, notes: &notes, &run) { return outcome }
                 continue
             }
@@ -2045,6 +2083,7 @@ import ImageIO
                 log?.event("truncated", metrics: .init(step: run.step))
                 run.thinking = .retry
                 run.step -= 1
+                stepsTaken -= 1
                 messages.removeLast()
                 continue
             }

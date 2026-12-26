@@ -1,4 +1,4 @@
-# dmgbuild settings: Hover.app on the left, Applications on the right, the drawn background behind.
+# dmgbuild settings: Hover Speaks.app on the left, Applications on the right, the drawn background behind.
 import os
 
 app = defines["app"]

@@ -187,7 +187,7 @@ struct WelcomePage: View {
             // The logo's place: the living cursor rests here between its visits to the button.
             Color.clear.frame(width: 56, height: 56)
                 .anchorPreference(key: WelcomeAnchors.self, value: .bounds) { ["home": $0] }
-            Text("Hover").font(SetupTheme.sans(34, .semibold)).foregroundStyle(p.ink).arrive(0.05)
+            Text(AppIdentity.name).font(SetupTheme.sans(34, .semibold)).foregroundStyle(p.ink).arrive(0.05)
             Text("Talk to your Mac. It listens, looks at your screen\nand does the clicking while you watch.")
                 .font(SetupTheme.sans(15)).foregroundStyle(p.soft).multilineTextAlignment(.center).lineSpacing(3)
                 .arrive(0.1)

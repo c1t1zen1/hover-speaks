@@ -1,6 +1,6 @@
 import Foundation
 
-/// Every setting Hover reads (`defaults write io.holodive.agent …`, listed in the README) and the state it keeps
+/// Every setting Hover reads (`defaults write com.c1t1zen.hoverspeaks …`, listed in the README) and the state it keeps
 /// there, typed, in one place. Each property reads the store when it is accessed. A property is optional when no
 /// default is set here: callers use different defaults, or ask whether the user set it.
 public enum Preferences {
@@ -55,6 +55,10 @@ public enum Preferences {
 
     /// Send tool arguments in a fixed order (off: a random one at each launch, with which some arguments cannot be given)
     public static var orderedArguments: Bool { store.object(forKey: "orderedArguments") as? Bool ?? true }
+
+    /// The user's price per model, for the cost of a task: `defaults write com.c1t1zen.hoverspeaks prices -dict my-model "1,0.1,2"`
+    /// (input, cached, output, in dollars per million tokens)
+    public static var prices: [String: Any] { store.dictionary(forKey: "prices") ?? [:] }
 
     // MARK: Steps and verification
 
@@ -251,7 +255,7 @@ public enum Preferences {
 
     // MARK: App
 
-    /// Task logs in `~/Library/Logs/Hover/`
+    /// Task logs in `~/Library/Logs/Hover Speaks/`
     public static var logLevel: String? {
         get { store.string(forKey: "logLevel") }
         set { store.set(newValue, forKey: "logLevel") }

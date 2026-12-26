@@ -93,7 +93,7 @@ public enum Decide {
         request.setValue("Bearer \(client.key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await client.session.data(for: request)
+        let (data, response) = try await client.metered(request, model: model)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw DecideError.http(status) }
         return data

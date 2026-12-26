@@ -148,7 +148,7 @@ public struct MadeTool: Codable, Equatable, Sendable {
 public enum ToolBox {
     static let most = 20
     /// A self-test sets its own.
-    nonisolated(unsafe) static var file = URL.applicationSupportDirectory.appendingPathComponent("Hover/Tools.json")
+    nonisolated(unsafe) static var file = URL.applicationSupportDirectory.appendingPathComponent("\(AppIdentity.name)/Tools.json")
 
     /// A file that cannot be read gives no tool.
     public static var tools: [MadeTool] {

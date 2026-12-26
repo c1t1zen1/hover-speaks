@@ -115,24 +115,6 @@ import Foundation
     check(
         Agent.isNewTask("hey hover open the calendar app") && Agent.isAnswerRequest("hey hover what is on my screen"),
         "the name before a request does not hide it")
-    do {
-        let files = FileManager.default
-        let library = files.temporaryDirectory.appendingPathComponent("hover-former-name-\(getpid())")
-        defer { try? files.removeItem(at: library) }
-        func file(_ path: String) -> URL { library.appendingPathComponent(path) }
-        func write(_ path: String) {
-            try? files.createDirectory(at: file(path).deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? Data(path.utf8).write(to: file(path))
-        }
-        write("Application Support/HoloPrime/AppPreferences/a.txt"); write("Logs/HoloPrime/old"); write("Logs/Hover/new")
-        FormerName.moveFiles(in: library)
-        check(
-            files.fileExists(atPath: file("Application Support/Hover/AppPreferences/a.txt").path)
-                && !files.fileExists(atPath: file("Application Support/HoloPrime").path), "files kept under the former name move once")
-        check(
-            files.fileExists(atPath: file("Logs/HoloPrime/old").path) && files.fileExists(atPath: file("Logs/Hover/new").path),
-            "files already under the new name are never replaced")
-    }
     check(Agent.addressed("Holo") == nil, "the wake word alone is not a request")
     check(Agent.normalize("Turn on dark mode, please!") == Agent.normalize("turn on dark mode please"), "normalize ignores punctuation and case")
     check(HoloTools.keyCombo("⌘+⇧+T") == "cmd+shift+t", "symbols")

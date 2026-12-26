@@ -759,7 +759,7 @@ import DiveKit
         if panel.level != level { panel.level = level }
     }
 
-    /// Geometry, for checking the layout (hover://orbdebug).
+    /// Geometry, for checking the layout (hoverspeaks://orbdebug).
     func debugInfo() -> [String: Any] {
         func r(_ v: CGRect) -> String { "\(Int(v.minX)),\(Int(v.minY)) \(Int(v.width))x\(Int(v.height))" }
         return [

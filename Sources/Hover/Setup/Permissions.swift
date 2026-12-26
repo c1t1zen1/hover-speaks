@@ -1,5 +1,6 @@
-import AppKit
 import AVFoundation
+import AppKit
+import DiveKit
 import SwiftUI
 
 /// The macOS permissions Hover needs, how to read each one and how to ask for it, in the order setup asks.
@@ -241,8 +242,8 @@ struct DragHelperView: View {
                 }
             Text(
                 kind == .accessibility
-                    ? "Drag Hover into the list, then turn it on."
-                    : "Drag Hover into the list, turn it on, then reopen Hover when asked."
+                    ? "Drag Hover Speaks into the list, then turn it on."
+                    : "Drag Hover Speaks into the list, turn it on, then reopen it when asked."
             )
             .font(SetupTheme.sans(12.5)).foregroundStyle(p.soft)
             .fixedSize(horizontal: false, vertical: true)
@@ -256,7 +257,7 @@ struct DragHelperView: View {
                         .offset(x: 3 - 3 * cos(time.date.timeIntervalSinceReferenceDate * .pi / 0.9))
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Hover").font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.ink)
+                    Text(AppIdentity.name).font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.ink)
                     Text("Drag me").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
                 }
                 Spacer()
@@ -275,7 +276,7 @@ struct DragHelperView: View {
     }
 }
 
-/// The app's icon as a drag source: what you drop is Hover.app itself, which the privacy lists accept.
+/// The app's icon as a drag source: what you drop is the app itself, which the privacy lists accept.
 struct AppIconDragSource: NSViewRepresentable {
     func makeNSView(context: Context) -> DragIconView { DragIconView() }
     func updateNSView(_ nsView: DragIconView, context: Context) {}

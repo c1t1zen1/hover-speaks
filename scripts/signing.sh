@@ -1,14 +1,14 @@
 #!/bin/bash
-# One-time: a local code-signing identity, so macOS keeps Hover's Accessibility, Screen
+# One-time: a local code-signing identity, so macOS keeps Hover Speaks's Accessibility, Screen
 # Recording and Microphone grants across rebuilds (it ties them to the signing certificate;
 # an ad-hoc signature changes with every build). The identity lives in its own keychain,
-# ~/Library/Keychains/holodive-signing.keychain-db, unlocked with a random password kept in
+# ~/Library/Keychains/hover-speaks-signing.keychain-db, unlocked with a random password kept in
 # .signing/keychain.pass (git-ignored). codesign only finds identities in keychains on the
 # user's search list, so that keychain is appended to it (the existing ones stay first).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NAME="HoloDive Local Signing"
-KC="$HOME/Library/Keychains/holodive-signing.keychain-db"
+NAME="Hover Speaks Local Signing"
+KC="$HOME/Library/Keychains/hover-speaks-signing.keychain-db"
 mkdir -p .signing && chmod 700 .signing
 add_to_search_list() {
   local current; current=$(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
