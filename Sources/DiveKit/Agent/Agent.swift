@@ -303,12 +303,11 @@ import ImageIO
     public var onSecretPaste: ((String) async -> Bool)? {
         get { executor.onSecretPaste }
         set {
-            executor.onSecretPaste = newValue.map { ask in
-                { [weak self] question in
-                    self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question, french: Phrases.french)
-                    defer { self?.aloud.answered() }
-                    return await ask(question)
-                }
+            guard let ask = newValue else { return executor.onSecretPaste = nil }
+            executor.onSecretPaste = { [weak self] question in
+                self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question, french: Phrases.french)
+                defer { self?.aloud.answered() }
+                return await ask(question)
             }
         }
     }
