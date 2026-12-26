@@ -266,6 +266,7 @@ protocol SpeechOutput: AnyObject, Sendable {
                 // The player stopped telling what was heard, perhaps in the middle of a sentence that never ended either.
                 onLog?("speechLost", ["engine": take.engine.rawValue])
                 take.work.cancel()
+                carryOut(line.complete(id))  // no more of it will come
                 over(id)
             }
         }
