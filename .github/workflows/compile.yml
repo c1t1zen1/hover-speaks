@@ -3,7 +3,7 @@ name: Compile
 # Three kinds of runner, because those with Apple silicon can take half an hour to start: the first to answer is enough.
 on:
   push:
-    branches: ['hs/**']
+    branches: ['hs/**', 'claude/**']
 permissions:
   contents: read
 concurrency:
