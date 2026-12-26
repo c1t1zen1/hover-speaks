@@ -1928,8 +1928,9 @@ import ImageIO
                 client: client, frame: frame, frontAtLook: frontAtLook, text: screenText(frame.jpeg))
             var turn = StepTurn()
             restartable = true; restartRequested = false
-            // A speculative call stays silent until the user has finished.
-            let slow = run.gate == nil ? tellIfSlow(gen, step: run.step, own: client.server.isOwn) : nil
+            // A speculative call stays silent until the user has finished; a server of the user's own can be slow enough to say so then.
+            let own = client.server.isOwn
+            let slow = run.gate == nil || own ? tellIfSlow(gen, step: run.step, own: own, after: run.gate) : nil
             defer { slow?.cancel() }
             do {
                 let events: AsyncThrowingStream<HoloClient.Event, Error>
@@ -4707,9 +4708,10 @@ import ImageIO
     nonisolated static let slowAfter = 10.0
 
     /// Tells the user that the server is slow, unless the step gets an action or an answer first (it then cancels this).
-    private func tellIfSlow(_ gen: Int, step: Int, own: Bool) -> Task<Void, Never> {
+    private func tellIfSlow(_ gen: Int, step: Int, own: Bool, after gate: Gate?) -> Task<Void, Never> {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
+            if let gate, await !gate.wait() { return }
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
             emit(gen, .delayed(own ? Self.ownSlowModel : Self.slowModel))
