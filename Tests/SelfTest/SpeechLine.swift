@@ -144,7 +144,7 @@ func voiceReadinessChecks() {
         v.limit(engine, language: language, last: last, midway: midway, at: now)
     }
     var voice = VoiceReadiness(chosen: .apple)
-    check(!voice.wantsLocal && ask(voice, .apple) == 4, "Apple's voices need nothing loaded")
+    check(!voice.wantsLocal && ask(voice, .apple) == 6 && ask(voice, .apple, last: false) == 6, "Apple's voices need nothing loaded, and time for both ways")
     check(
         ask(voice, .local) == 20 && ask(voice, .local, last: false) == 4 && ask(voice, .local, midway: true) == 8,
         "a model from cold gets time, if nothing else can speak")

@@ -5,6 +5,8 @@ import Foundation
 struct VoiceReadiness {
     /// For a voice that is ready, or while the other one can still take over (s).
     var patience: TimeInterval = 4
+    /// For Apple's voice: `say` starts beside a synthesizer that gives nothing, and both have to fit (s).
+    var applePatience: TimeInterval = 6
     /// For a model that has to load first, when no other voice is left.
     var coldPatience: TimeInterval = 20
     /// The same in the middle of a reply, where the microphone may be closed.
@@ -49,7 +51,7 @@ struct VoiceReadiness {
 
     /// How long this voice may take for its first sound. `last`: no other voice is left to try.
     func limit(_ engine: SpeechVoice.Engine, language: String, last: Bool, midway: Bool, at now: TimeInterval) -> TimeInterval {
-        guard last, isCold(engine, language: language, at: now) else { return patience }
+        guard last, isCold(engine, language: language, at: now) else { return engine == .apple ? applePatience : patience }
         return midway ? min(midwayPatience, coldPatience) : coldPatience
     }
 
