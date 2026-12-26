@@ -7,7 +7,6 @@ import Foundation
 // Self-tests for the Holo path (no network, no input events). Run: scripts/test.sh
 
 ToolSandbox.serveIfAsked()
-setvbuf(stdout, nil, _IONBF, 0)
 
 var failures = 0, checks = 0
 func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
@@ -144,10 +143,4 @@ voiceListChecks()
 await domainIndependentChecks()
 
 print(failures == 0 ? "✓ \(checks) checks passed" : "✗ \(failures) of \(checks) checks failed")
-if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil {
-    DispatchQueue.global().asyncAfter(deadline: .now() + 100) {
-        print("PROBE takes too long"); exit(3)
-    }
-    await speechProbe()
-}
 exit(failures == 0 ? 0 : 1)
