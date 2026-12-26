@@ -37,6 +37,9 @@ public final class TaskLog: @unchecked Sendable {
         var step, ms, firstActionMs, ttfbMs, totalMs, connectMs, tlsMs, travelMs, readMs, waitMs, overlapMs: Int?
         var bytes, prompt, cached, out, attempts, retry, rounds, length, presses, maxSteps, maxWidth: Int?
         var finished, change, p: Double?
+        /// The totals of a task (`TaskCost`): model calls, those that reported no usage, and the dollars of the priced ones.
+        var calls, unreported: Int?
+        var usd: Double?
         var ok, matched, reused, cancelled, hedged, reached, woke: Bool?
 
         fileprivate(set) var type: String?

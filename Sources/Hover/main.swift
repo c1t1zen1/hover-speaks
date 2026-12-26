@@ -85,6 +85,10 @@ import DiveKit
             }
         }
         answerBubble.onWritten = { [weak self] in self?.openForReply() }
+        agent.onCost = { [weak self] line in
+            self?.answerBubble.note(line)
+            self?.record { $0.cost = line }
+        }
         agent.onUserSpeech = { [weak self] speaking in
             guard let self, self.agent.voiceActive else { return }
             self.userSpeech(speaking)

@@ -83,6 +83,9 @@ private final class ExchangeRow: NSView {
     private(set) var isOpen = false
     private var shown: (request: String?, words: String?, failed: Bool, over: Bool, width: CGFloat)?
     private let answer = AnswerPage()
+    /// The time and cost of the task, under its answer.
+    private let cost = NSTextField(labelWithString: "")
+    private var costLine: CGFloat { cost.stringValue.isEmpty ? 0 : 18 }
     private let sheet = FlippedView()
     private let fade = Fade()
     private let head = Spring(30, 0.42, 0.8), body = Spring(0, 0.42, 0.8), bold = Spring(0, 0.35, 1), seen = Spring(0, 0.42, 0.8)
@@ -96,7 +99,8 @@ private final class ExchangeRow: NSView {
         sheet.wantsLayer = true
         sheet.layer?.masksToBounds = true
         sheet.layer?.mask = fade
-        sheet.addSubview(answer)
+        sheet.addSubview(answer); sheet.addSubview(cost)
+        cost.font = H.sans(11, 450); cost.textColor = H.steel
         addSubview(sheet); addSubview(title)
         set(exchange, width: width)
         head.end()
@@ -108,13 +112,17 @@ private final class ExchangeRow: NSView {
         // Words that were not understood have an outcome and no request.
         let request = exchange.request.map { "“" + $0 + "”" } ?? (exchange.outcome == nil ? "Nothing yet. Ask Hover something." : nil)
         let words = exchange.outcome ?? exchange.now.map { Phrases.shown($0) }, over = exchange.outcome != nil
+        if cost.stringValue != exchange.cost ?? "" {
+            cost.stringValue = exchange.cost ?? ""
+            cost.sizeToFit()
+        }
         if let shown, shown == (request, words, exchange.failed, over, width) { return }
         shown = (request, words, exchange.failed, over, width)
         title.set(request ?? "", width: width - 2 * (Self.inset + Self.pad))
         answer.show(words ?? "", width: width - 2 * (Self.inset + Self.pad), ink: !over ? H.steel : exchange.failed ? H.alarm : nil)
     }
 
-    private var words: CGFloat { (shown?.words ?? "").isEmpty ? 0 : answer.fullHeight }
+    private var words: CGFloat { ((shown?.words ?? "").isEmpty ? 0 : answer.fullHeight) + costLine }
     func titleHeight(whole: Bool) -> CGFloat { title.text.isEmpty ? 0 : whole ? title.wrapped : Self.line }
     var height: CGFloat { head.x + body.x }
     var wanted: CGFloat { head.to + body.to }
@@ -140,6 +148,7 @@ private final class ExchangeRow: NSView {
         sheet.frame = NSRect(x: 0, y: head.x, width: bounds.width, height: max(0, body.x))
         sheet.alphaValue = (body.x / 40).clamped(0, 1)
         answer.setFrameOrigin(NSPoint(x: Self.pad, y: -scrolled.x))
+        cost.setFrameOrigin(NSPoint(x: Self.pad - 2, y: words - costLine + 2 - scrolled.x))
         fade.cut(sheet.bounds.size, above: scrolled.x, below: words + 6 - scrolled.x - body.x, clear: 0, whole: 22)
     }
 }

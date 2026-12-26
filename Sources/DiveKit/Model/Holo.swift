@@ -134,6 +134,7 @@ public final class HoloClient: @unchecked Sendable {
 
     public struct Usage: Sendable, Equatable {
         public var prompt = 0, cached = 0, completion = 0
+        var tokens: TaskCost.Tokens { .init(prompt: prompt, cached: cached, completion: completion) }
     }
 
     public enum Event: Sendable {
@@ -272,6 +273,7 @@ public final class HoloClient: @unchecked Sendable {
         let entered = ProcessInfo.processInfo.systemUptime
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Event.self)
         let task = Task { [session, key, self] in
+            var metered: Int?  // the call under way, for the task's cost
             do {
                 // Self-hosted first (its own key, a short idle timeout); if it cannot be reached before any byte
                 // came back, the same request goes to the H Models API with an H model.
@@ -279,7 +281,7 @@ public final class HoloClient: @unchecked Sendable {
                 let alt: URL? =
                     Self.modelServer(options.model).map { $0.appendingPathComponent("chat/completions") }
                     ?? (Self.isSelfHosted ? Self.endpoint : nil)
-                func open(onH: Bool) async throws -> (URLSession.AsyncBytes, URLResponse) {
+                func open(onH: Bool) async throws -> (URLSession.AsyncBytes, URLResponse, call: Int) {
                     var body = payload
                     if onH && alt != nil { body["model"] = Self.hFallbackModel }
                     let isH = onH || alt == nil
@@ -296,12 +298,15 @@ public final class HoloClient: @unchecked Sendable {
                     await self.afterRamp(url)
                     let built = (ProcessInfo.processInfo.systemUptime - entered) * 1000
                     let answer: (URLSession.AsyncBytes, URLResponse)
+                    let call = CallMeter.shared.begin(model: body["model"] as? String ?? options.model, server: url)
                     do {
                         answer = try await session.bytes(
                             for: request,
                             delegate: MetricsDelegate(
                                 tag: options.tag, model: body["model"] as? String ?? options.model, buildMs: built))
-                    } catch  where inEurope && Self.unreachable(error) && !Task.isCancelled {
+                    } catch {
+                        Self.meterFailed(call, error)
+                        guard inEurope, Self.unreachable(error), !Task.isCancelled else { throw error }
                         HServer.leaveEurope()
                         return try await open(onH: onH)
                     }
@@ -309,27 +314,33 @@ public final class HoloClient: @unchecked Sendable {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     // Europe is down or refuses the account: the same request goes to the US.
                     if inEurope && (status >= 500 || [401, 403, 404].contains(status)) {
+                        CallMeter.shared.drop(call)
                         HServer.leaveEurope()
                         return try await open(onH: onH)
                     }
                     // A self-hosted server that fails before any byte: the caller moves on.
-                    if !isH && (status >= 500 || status == 404) { throw HoloError.http(status, "server error") }
-                    return (bytes, response)
+                    if !isH && (status >= 500 || status == 404) {
+                        CallMeter.shared.drop(call)
+                        throw HoloError.http(status, "server error")
+                    }
+                    return (bytes, response, call)
                 }
                 let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+                let call: Int
                 if let alt, !Self.isDown(alt) {
-                    do { (bytes, response) = try await open(onH: false) } catch  where Self.unreachable(error) && !Task.isCancelled {
+                    do { (bytes, response, call) = try await open(onH: false) } catch  where Self.unreachable(error) && !Task.isCancelled {
                         Self.markDown(alt)
                         Self.countFallback()
                         continuation.yield(.fellBack)
-                        (bytes, response) = try await open(onH: true)
+                        (bytes, response, call) = try await open(onH: true)
                     }
                 } else {
                     if alt != nil { Self.countFallback() }
-                    (bytes, response) = try await open(onH: true)
+                    (bytes, response, call) = try await open(onH: true)
                 }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard status == 200 else {
+                    CallMeter.shared.drop(call)  // turned down: not billed
                     var text = ""
                     for try await line in bytes.lines { text += line; if text.count > 600 { break } }
                     if status == 429 {
@@ -338,6 +349,7 @@ public final class HoloClient: @unchecked Sendable {
                     }
                     throw HoloError.http(status, Self.errorMessage(text))
                 }
+                metered = call
                 continuation.yield(.firstByte)
                 var parser = HoloStreamParser()
                 let inEurope = response.url?.absoluteString.hasPrefix(HServer.europe.base) == true
@@ -351,15 +363,44 @@ public final class HoloClient: @unchecked Sendable {
                     for event in parser.feed(line) { continuation.yield(event) }
                     if parser.finished { break }
                 }
-                for event in parser.finish() { continuation.yield(event) }
+                for event in parser.finish() {
+                    // Counted before the caller learns the call is over.
+                    if case .done(_, let usage) = event { CallMeter.shared.end(call, tokens: usage.map(\.tokens)) }
+                    continuation.yield(event)
+                }
                 continuation.finish()
             } catch {
+                if let metered { CallMeter.shared.end(metered, tokens: nil) }
                 continuation.finish(throwing: error)
             }
         }
         let letFinish = options.letFinish
         continuation.onTermination = { _ in if !letFinish { task.cancel() } }
         return stream
+    }
+
+    /// A request that never left costs nothing. After a time-out or a cancelled wait the server may still have worked.
+    static func meterFailed(_ call: Int, _ error: Error) {
+        let unsent: [URLError.Code] = [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .secureConnectionFailed]
+        if let e = error as? URLError, unsent.contains(e.code) { CallMeter.shared.drop(call) } else { CallMeter.shared.end(call, tokens: nil) }
+    }
+
+    /// One whole (not streamed) completion, counted in the task's cost.
+    func metered(_ request: URLRequest, model: String) async throws -> (Data, URLResponse) {
+        let call = CallMeter.shared.begin(model: model, server: request.url ?? Self.endpoint)
+        do {
+            let (data, response) = try await session.data(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 200 {
+                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                CallMeter.shared.end(call, tokens: TaskCost.Tokens(usage: json?["usage"]))
+            } else {
+                CallMeter.shared.drop(call)
+            }
+            return (data, response)
+        } catch {
+            Self.meterFailed(call, error)
+            throw error
+        }
     }
 
     static func errorMessage(_ body: String) -> String {
@@ -476,7 +517,7 @@ extension HoloClient {
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         do {
             r.httpBody = try SelectionEvidence.body(request: request, proposal: proposal, options: options, model: model)
-            let (data, response) = try await session.data(for: r)
+            let (data, response) = try await metered(r, model: model)
             guard !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return SelectionEvidence.parse(data)
         } catch { return nil }

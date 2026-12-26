@@ -56,6 +56,10 @@ public enum Preferences {
     /// Send tool arguments in a fixed order (off: a random one at each launch, with which some arguments cannot be given)
     public static var orderedArguments: Bool { store.object(forKey: "orderedArguments") as? Bool ?? true }
 
+    /// The user's price per model, for the cost of a task: `defaults write com.c1t1zen.hoverspeaks prices -dict my-model "1,0.1,2"`
+    /// (input, cached, output, in dollars per million tokens)
+    public static var prices: [String: Any] { store.dictionary(forKey: "prices") ?? [:] }
+
     // MARK: Steps and verification
 
     /// Max wait for the screen to settle after actions

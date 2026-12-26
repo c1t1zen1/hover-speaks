@@ -47,6 +47,13 @@ import DiveKit
         drop.refresh()
     }
 
+    /// A quiet line under the task's finished answer: its time and cost. It never waits for this.
+    func note(_ line: String) {
+        guard final, !aside, action == nil, let (drop, page) = shown else { return }
+        page.note(line)
+        drop.refresh()
+    }
+
     private func open() -> (drop: Drop, page: ReplyPage) {
         let page = ReplyPage { [weak self] in
             self?.close()
