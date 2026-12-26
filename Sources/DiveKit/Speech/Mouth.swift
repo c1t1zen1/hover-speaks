@@ -42,6 +42,10 @@ protocol SpeechOutput: AnyObject, Sendable {
     private var changedAt: TimeInterval = 0
     private var endedAt = -TimeInterval.infinity
     private var heldAt: TimeInterval?
+    /// Times in a row that a voice made no sound, and when: after two, the other one is asked first for a while, or every reply would begin late.
+    private var failures: [SpeechVoice.Engine: (count: Int, at: TimeInterval)] = [:]
+    /// Neither voice made a sound: nothing is tried until then.
+    private var restsUntil: TimeInterval = 0
 
     /// One try at a sentence.
     private struct Take {
@@ -71,6 +75,7 @@ protocol SpeechOutput: AnyObject, Sendable {
 
     /// `language`: BCP 47 ("fr-FR").
     func say(_ sentences: [String], language: String, as kind: SpokenText.Kind) {
+        guard Self.now() >= restsUntil else { return }
         carryOut(line.add(sentences, language: language, kind: kind))
     }
 
@@ -120,15 +125,18 @@ protocol SpeechOutput: AnyObject, Sendable {
                 echo.silent(at: endedAt)
                 output = nil
                 onSpeaking?(false)
-            case .gaveUp(let sentence): onLog?("speechFailed", ["text": sentence.text])
+            case .gaveUp(let sentence):
+                restsUntil = Self.now() + 30
+                onLog?("speechFailed", ["text": sentence.text])
             }
         }
         if line.busy, watch == nil { startWatch() }
     }
 
     private func render(_ sentence: SpeechLine.Line, _ other: Bool) {
-        let id = sentence.id, chosen = voices.chosen()
-        let engine = other ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
+        let id = sentence.id, chosen = voices.chosen(), failed = failures[chosen] ?? (0, 0)
+        let isDown = failed.count >= 2 && Self.now() - failed.at < 300
+        let engine = other != isDown ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
         let voice = voices.voice(engine, sentence.language), speed = voices.speed(), from = voices.engine
         // Not on the main thread: a voice can take its time to load.
         let work = Task.detached(priority: .userInitiated) { [weak self] in
@@ -154,12 +162,14 @@ protocol SpeechOutput: AnyObject, Sendable {
         guard let take = takes[id] else { return }
         takes[id]?.newsAt = Self.now()
         takes[id]?.complete = last
+        if last { failures[take.engine] = nil }
         if take.playing { send(piece, id) } else { takes[id]?.waiting.append(piece) }
         carryOut(last ? line.complete(id) : line.sounds(id))
     }
 
     private func failed(_ id: Int, _ why: String) {
         guard let take = takes[id] else { return }
+        failures[take.engine] = ((failures[take.engine]?.count ?? 0) + 1, Self.now())
         onLog?("speechFellBack", ["engine": take.engine.rawValue, "error": why])
         carryOut(line.failed(id))
     }

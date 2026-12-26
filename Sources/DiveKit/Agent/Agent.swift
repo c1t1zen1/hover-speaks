@@ -951,6 +951,7 @@ import ImageIO
     private var voice: VoiceIO?
     /// What Hover says aloud.
     private(set) lazy var aloud = Aloud(for: self)
+    var mouth: Mouth { aloud.mouth }
     /// The regional voice that reads English.
     var englishVoice: Locale { ears?.locale ?? Ears.preferredLocale() }
     /// The microphone is on, and closes while Hover speaks.
@@ -1024,7 +1025,7 @@ import ImageIO
             if !self.busy || self.gate?.open == nil && self.gate != nil { self.onPhase?(.heard(text)) }
         }
         ears.onStable = { [weak self] text in
-            guard let self, self.isCurrent(gen), self.settings.speculate, !self.aloud.mouth.speaking else { return }
+            guard let self, self.isCurrent(gen), self.settings.speculate, !self.mouth.speaking else { return }
             self.speculate(Self.continued(text, after: self.reopened), gen: gen)
         }
         ears.onTurn = { [weak self, weak ears] text in
@@ -1094,7 +1095,7 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             self.log?.event("smartTurn", metrics: .init(finished: Double(probability)))
         }
-        aloud.mouth.besideMicrophone = voice
+        mouth.besideMicrophone = voice
         aloud.onSpeaking = { [weak self, weak voice, weak ears] speaking in
             guard let self, let voice else { return }
             guard !speaking else {
@@ -1110,7 +1111,7 @@ import ImageIO
                 ears?.forget()
                 self.speechFrom = nil
             }
-            let said = self.aloud.mouth.said
+            let said = self.mouth.said
             // Words on something else do not keep an old question open.
             if said.contains(.answer) { self.wait.readAloud(at: now) }
             if said != [.step] { self.followUp.ended(at: now) }
@@ -1160,7 +1161,7 @@ import ImageIO
         let now = ProcessInfo.processInfo.systemUptime
         let from = min(speechFrom ?? now, saidAt ?? now)
         // Hover was still speaking: a yes in these words is not one to what it asks.
-        let early = !pushToTalk && from < aloud.mouth.quietSince
+        let early = !pushToTalk && from < mouth.quietSince
         speechFrom = nil
         speculations = 0
         speechRevision &+= 1
@@ -5487,7 +5488,7 @@ import ImageIO
         guard busy, gate == nil || gate?.open == true, executor.background == nil, !backgroundActive, backgroundTurn == nil,
             type != .flagsChanged || executor.pause.paused
         else { return }
-        aloud.mouth.dropSteps()
+        mouth.dropSteps()
         executor.takeOver(moving: type == .mouseMoved)
     }
 

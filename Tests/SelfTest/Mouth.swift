@@ -144,6 +144,22 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         t.mouth.say(["One.", "Two."], language: "en-US", as: .answer)
         let over = await t.silence()
         check(over && changes.isEmpty && t.speaker.played == 0 && log.last == "speechFailed", "no voice at all: silent, and logged: \(log)")
+        t.mouth.say(["Three."], language: "en-US", as: .answer)
+        check(!t.mouth.busy, "and not tried again at once")
+    }
+    do {
+        let t = SilentMouth()
+        for sentence in ["One.", "Two.", "Three."] {
+            t.apple.answer(sentence, .error)
+            t.mouth.say([sentence], language: "en-US", as: .answer)
+            _ = await t.silence()
+        }
+        check(
+            t.apple.sentences == ["One.", "Two."] && t.local.sentences == ["One.", "Two.", "Three."], "a voice that failed twice is not waited for any more")
+        t.local.answer("Four.", .error)
+        t.mouth.say(["Four."], language: "en-US", as: .answer)
+        _ = await t.silence()
+        check(t.apple.sentences.last == "Four.", "it is still there for the other one")
     }
     do {
         let t = SilentMouth()
