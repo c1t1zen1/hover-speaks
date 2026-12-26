@@ -165,7 +165,7 @@ public enum ActionGate {
             switch command {
             case .press: return parse(line).map { ["return", "space", "delete", "d", "#", "3"].contains($0.keys.last ?? "") } ?? false
             case .type(let text), .typeReplacing(let text), .typeAppending(let text): return text.contains(where: \.isNewline)
-            case .edit(let edit): return edit.text.contains(where: \.isNewline)
+            case .edit(let edit): return edit.breaksLine
             case .click, .drag, .url: return true
             default: return false
             }
@@ -218,7 +218,7 @@ public enum ActionGate {
                     if reading != .free { return reading }
                 case .edit(let edit):
                     // An app that does not take the words gets them typed.
-                    guard edit.text.contains(where: \.isNewline), focus.oneLine || breaksLines else { continue }
+                    guard edit.breaksLine, focus.oneLine || breaksLines else { continue }
                     let reading = key("press return", in: focus, mail: mail)
                     if reading != .free { return reading }
                 case .press(let keys, _):

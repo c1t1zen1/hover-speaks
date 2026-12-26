@@ -219,4 +219,17 @@ func voiceChoiceChecks() {
         _ = doubt.leave("open the second one", .unsure, at: 100)
         check(doubt.answer("no", at: 101, early: true) == .leave, "a no counts")
     }
+    // "Undo that" is told once: the end of the request says it.
+    do {
+        let (agent, silent) = speaker(.chatty)
+        agent.settings.addressedCheck = false
+        agent.executor.standIn = { _ in }
+        var told: [String] = []
+        agent.onPhase = { if case .finished(let text) = $0 { told.append(text) } }
+        agent.turn("undo that", gen: 0)
+        for _ in 0..<100 where told.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        let heard = await said(silent)
+        check(told.count == 1 && !heard.isEmpty && Set(heard).count == heard.count, "said once: \(heard)")
+        agent.stop(nil)
+    }
 }

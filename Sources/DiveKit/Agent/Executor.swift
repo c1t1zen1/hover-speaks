@@ -367,13 +367,15 @@ public enum InkEvent: Sendable {
             part.restoreSelection()
             throw InputError(FieldText.PartEdit.unselected)
         }
+        guard part.isUnchanged else { throw InputError(FieldText.PartEdit.stale) }
         batch.touchedDesktop = true
         if part.replace() {
             let outcome = try await part.readback()
             if outcome != .untouched { return (outcome, false) }
         }
         // The app selects the words but does not replace them: they are typed over, if they still are what is selected.
-        guard keys, part.isSelected else { return (.untouched, false) }
+        // An app can also replace them and say that it did not: the text itself tells.
+        guard keys, part.isSelected, part.isUnchanged else { return (try await part.readback(), false) }
         try validate()
         if part.change.text.isEmpty {
             try await input.press(["delete"])
@@ -387,7 +389,7 @@ public enum InkEvent: Sendable {
     private func undoLast(french: Bool, batch: inout BatchResult) async throws -> String {
         guard let last = undo.last else { return UndoRule.told(.nothing, app: nil, french: french) }
         userInterrupted = false
-        var rule = UndoRule(change: last.change, holds: undo.holds, inFront: undo.inFront, typedSince: undo.typedSince)
+        var rule = UndoRule(change: last.change, holds: undo.holds, inFront: undo.inFront, typedSince: undo.typedSince, changedSince: undo.changedSince)
         log?.event("undo", metrics: .init(ok: rule.plan == .restore || rule.plan == .press, matched: rule.holds))
         if rule.plan == .restore, let words = last.words {
             let back = words.edit.reversed
@@ -396,7 +398,8 @@ public enum InkEvent: Sendable {
                 _ = AXUIElementSetAttributeValue(words.field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
-            let outcome = try? await apply(part, keys: part.isCurrent(), batch: &batch).outcome
+            // Typed, a line break could send the text: such words come back without keys, or by the app's own undo.
+            let outcome = try? await apply(part, keys: part.isCurrent() && !back.text.contains(where: \.isNewline), batch: &batch).outcome
             try Task.checkCancellation()
             if outcome == .done {
                 undo.forget()
@@ -439,6 +442,7 @@ public enum InkEvent: Sendable {
             case .date: undo.note(.other)
             case .words(let edit, let field): undo.edited(edit, in: field)
             }
+        case .press(let keys, _) where UndoRule.isUndo(keys): undo.tookBack()
         case .press(let keys, _):
             switch UndoRule.reads(keys) {
             case .edits: undo.note(.keys)
@@ -498,18 +502,7 @@ public enum InkEvent: Sendable {
     /// A write that names this point left out its click.
     func aimed(at point: CGPoint) { caret.aim = point }
     private func trackCaret(_ command: Command) {
-        guard background == nil else { caret = .init(); return }
-        switch command {
-        case .click(_, _, .left, let count, let holding): caret = .init(aim: input.pointer, selects: count > 1 || !holding.isEmpty)
-        case .type, .typeReplacing, .typeAppending: caret.selects = false
-        case .edit, .undo: caret = .init()
-        case .press(let keys, _):
-            let extends = keys.contains("shift") && ["left", "right", "up", "down", "home", "end"].contains(keys.last ?? "")
-            caret = .init(selects: extends || Set(keys) == ["cmd", "a"])
-        case .drag: caret = .init(selects: true)
-        case .click, .hold, .open, .url, .display: caret = .init()
-        default: break
-        }
+        if background == nil { caret.follow(command, pointer: input.pointer) } else { caret = .init() }
     }
 
     /// The key between the lines of `text` in the field that has the focus.

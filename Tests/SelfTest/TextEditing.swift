@@ -33,6 +33,21 @@ private struct Note {
 }
 
 func caretAimChecks() {
+    // Hover puts the cursor somewhere, then scrolls: the same point is another place of the text now.
+    do {
+        let point = CGPoint(x: 300, y: 200)
+        var trace = CaretAim.Trace()
+        trace.follow(.click(x: 300, y: 200, button: .left, count: 1), pointer: point)
+        trace.follow(.type("Milk"), pointer: point)
+        let caret = NSRange(location: 40, length: 0)
+        func verdict() -> CaretAim.Verdict { CaretAim(length: 90, selection: caret, bounds: nil, trace: trace).verdict(at: point) }
+        check(trace == .init(aim: point) && verdict() == .sameAim, "the next line follows the last one")
+        trace.follow(.scroll(x: 300, y: 200, direction: .down, notches: 3), pointer: point)
+        check(verdict() == .click, "after a scroll the click puts the cursor there again")
+        trace.follow(.press(keys: ["cmd", "a"], count: 1), pointer: point)
+        trace.follow(.scrollBy(dy: 100, dx: 0), pointer: point)
+        check(trace == .init(selects: true), "what is selected stays so")
+    }
     let milk = "Milk\nBread\nEggs"
     func at(_ words: String, in text: String, length: Int = 0) -> NSRange {
         NSRange(location: NSMaxRange((text as NSString).range(of: words)), length: length)
@@ -237,11 +252,26 @@ func textEditChecks() {
 
 // MARK: "undo that"
 
+/// A line of its own brings its line break with it, which can send what is written.
+func lineOfItsOwnChecks() {
+    for (edit, breaks) in [
+        (TextEdit(part: .lastLine, insert: .after, text: "Bye"), true), (TextEdit(part: .lastParagraph, insert: .before, text: "Bye"), true),
+        (TextEdit(find: "Hi", text: "Hi\nBye"), true), (TextEdit(part: .lastLine, text: "Bye"), false),
+        (TextEdit(find: "Hi", insert: .after, text: "Bye"), false),
+        (TextEdit(part: .lastSentence, insert: .after, text: "Bye"), false),
+    ] { check(edit.breaksLine == breaks, "\(edit.line) \(breaks ? "breaks" : "breaks no") line") }
+}
+
 func undoRuleChecks() {
     typealias Rule = UndoRule
-    func plan(_ change: Rule.Change, holds: Bool = false, inFront: Bool = true, typed: Bool = false) -> Rule.Plan {
-        Rule(change: change, holds: holds, inFront: inFront, typedSince: typed).plan
+    func plan(_ change: Rule.Change, holds: Bool = false, inFront: Bool = true, typed: Bool = false, changed: Bool = false) -> Rule.Plan {
+        Rule(change: change, holds: holds, inFront: inFront, typedSince: typed, changedSince: changed).plan
     }
+    // Dictated or pasted with the mouse: no key was seen, and ⌘Z would take back the user's words, not Hover's.
+    check(plan(.text, changed: true) == .refuse(.changed), "nor words that came into the text without a key")
+    check(plan(.text, holds: true, changed: true) == .restore, "what Hover left is what it left")
+    check(
+        Rule.isUndo(["cmd", "z"]) && Rule.isUndo(["Command", "Z"]) && !Rule.isUndo(["cmd", "shift", "z"]) && !Rule.isUndo(["z"]), "⌘Z pressed by Hover itself")
     check(plan(.text, holds: true) == .restore, "words that Hover changed come back")
     check(plan(.text, holds: true, inFront: false, typed: true) == .restore, "wherever the user is, as long as the text is what Hover left")
     check(plan(.text) == .press && plan(.keys) == .press, "else ⌘Z, once")
@@ -268,7 +298,8 @@ func undoRuleChecks() {
     check(Rule.restored(old: "", new: " morning", app: "Notes", french: true) == "J’ai retiré « morning » dans Notes.", "words added")
     check(Rule.restored(old: "A\nB", new: "", app: nil, french: false) == "I put “A B” back.", "words deleted")
     let refusals: [Rule.Refusal] = [
-        .nothing, .final(.send), .final(.delete), .final(.buy), .final(.publish), .final(.call), .final(.other), .final(nil), .typed, .elsewhere, .other,
+        .nothing, .final(.send), .final(.delete), .final(.buy), .final(.publish), .final(.call), .final(.other), .final(nil), .typed, .changed, .elsewhere,
+        .other,
         .background,
     ]
     for french in [true, false] {

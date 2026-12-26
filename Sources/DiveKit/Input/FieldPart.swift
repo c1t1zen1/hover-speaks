@@ -19,6 +19,7 @@ extension FieldText {
             "Hover found the words, but this app does not let it select them. Nothing changed. "
             + "Double-click one word, or click before the first one and click after the last one with hold shift, check the selection on the "
             + "screenshot, then call write without x and y."
+        static let stale = "The text changed while Hover looked for the words. Nothing changed. Look at the new screen, then call edit_text again."
         static let terminal = "A terminal's text cannot be edited this way. Nothing changed."
 
         static func prepare(_ edit: TextEdit) throws -> Self {
@@ -67,6 +68,9 @@ extension FieldText {
             guard change.range.length > 0, let words = AXRead.attr(ref, kAXSelectedTextAttribute) as? String else { return true }
             return words == change.old
         }
+
+        /// Nobody has changed the text since the words were found in it. A text that cannot be read now is not known to have changed.
+        var isUnchanged: Bool { (AXRead.attr(ref, kAXValueAttribute) as? String).map { $0 == change.before } ?? true }
 
         /// Selects the words. False when the app did not follow.
         func select() async throws -> Bool {

@@ -199,6 +199,7 @@ enum SpokenText {
         case "Scroll", "Scroll down", "Scroll up", "Centering", "Scrolling to the end", "Scrolling to the top": return french ? "Je fais défiler" : "Scrolling"
         case "Looking for": return name.isEmpty ? nil : french ? "Je cherche \(name)" : "Looking for \(name)"
         case "Reading", "Reading the page", "Reading the spreadsheet", "Reading the folder": return french ? "Je lis" : "Reading"
+        case "Edit", "Add", "Delete": return french ? "Je modifie le texte" : "Editing the text"
         case "Editing the spreadsheet": return french ? "Je modifie le tableau" : "Editing the spreadsheet"
         case "Working on the files": return french ? "Je m’occupe des fichiers" : "Working on the files"
         case "Copying", "Copying the table": return french ? "Je copie" : "Copying"
