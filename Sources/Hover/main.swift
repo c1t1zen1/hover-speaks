@@ -24,7 +24,10 @@ import DiveKit
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
-    func applicationWillTerminate(_ notification: Notification) { SystemCursor.hidden = false }
+    func applicationWillTerminate(_ notification: Notification) {
+        SystemCursor.hidden = false
+        LocalVoices.shared.stop()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One Hover at a time: a second copy opens the first again, as a click on its Dock icon does, and quits.
