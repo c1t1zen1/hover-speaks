@@ -1,5 +1,6 @@
-import AppKit
 import AVFoundation
+import AppKit
+import DiveKit
 import SwiftUI
 
 /// The macOS permissions Hover needs, how to read each one and how to ask for it, in the order setup asks.
