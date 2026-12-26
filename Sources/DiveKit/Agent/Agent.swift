@@ -665,8 +665,8 @@ import ImageIO
         }
     }
 
-    /// What words that arrive during a task are, judged by Holo. nil: no judge here (a self-hosted model, `asides`
-    /// off), the word rules decide.
+    /// What words that arrive during a task are, judged by Holo. nil: no judge here (`asides` off, or no
+    /// model yet), the word rules decide.
     private func interjection(_ text: String, handsFree: Bool) -> Task<Interjection.Kind, Never>? {
         guard settings.asides, let client, let task = currentRequest else { return nil }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
