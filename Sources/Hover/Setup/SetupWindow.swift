@@ -162,7 +162,8 @@ import SwiftUI
         let full =
             [SpeechVoice(engine: .apple, id: "com.apple.voice.premium.en-US.Ava", name: "Ava", language: "en-US", detail: "Premium")] + basic
             + [SpeechVoice(engine: .local, id: "kokoro-82m/heart", name: "heart", language: "en", detail: "kokoro-82m")]
-        for (name, voices, echo) in [("", full, VoiceSettings.Echo.untested), ("-basic", basic, .heardItself), ("-none", [], .passed)] {
+        let shots: [(String, [SpeechVoice], VoiceSettings.Echo)] = [("", full, .untested), ("-basic", basic, .heardItself), ("-none", [], .passed)]
+        for (name, voices, echo) in shots {
             model.tab = .voice
             model.voice.voices = voices
             model.voice.echo = echo

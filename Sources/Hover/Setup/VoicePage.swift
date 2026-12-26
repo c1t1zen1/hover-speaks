@@ -192,7 +192,7 @@ private struct VoiceForm: View {
             voices
             section("Speed") {
                 HStack(spacing: 14) {
-                    Slider(value: Binding(get: { voice.speed }, set: { voice.setSpeed($0) }), in: 0.5...2, step: 0.1) { Text("Speed") }
+                    Slider(value: Binding(get: { voice.speed }, set: { voice.setSpeed($0) }), in: 0.5...2, step: 0.1)
                         .labelsHidden().tint(p.accent)
                         .accessibilityLabel("Speaking speed").accessibilityValue(VoiceList.speed(voice.speed))
                     Text(VoiceList.speed(voice.speed)).font(SetupTheme.mono(13)).foregroundStyle(p.ink).frame(width: 40, alignment: .trailing)
