@@ -275,7 +275,7 @@ struct DragHelperView: View {
     }
 }
 
-/// The app's icon as a drag source: what you drop is Hover.app itself, which the privacy lists accept.
+/// The app's icon as a drag source: what you drop is the app itself, which the privacy lists accept.
 struct AppIconDragSource: NSViewRepresentable {
     func makeNSView(context: Context) -> DragIconView { DragIconView() }
     func updateNSView(_ nsView: DragIconView, context: Context) {}

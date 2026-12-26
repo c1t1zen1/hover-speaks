@@ -1,13 +1,12 @@
-# Using Hover
+# Using Hover Speaks
 
-[Hover](../README.md) · [Speech options](speech.md) · [Developer guide](development.md)
+[Hover Speaks](../README.md) · [Speech options](speech.md) · [Developer guide](development.md)
 
 ## First launch
 
-[Hover](https://github.com/hcompai/hover/releases/latest) requires an Apple Silicon Mac running macOS 14 or later.
+In this guide “Hover” means Hover Speaks. It requires an Apple Silicon Mac running macOS 14 or later.
 
-1. Drag Hover into Applications if you installed from the DMG. The app is signed by H and
-   notarized by Apple; confirm if macOS says that it was downloaded from the internet.
+1. [Build it on your Mac](../README.md#build-and-run-it-on-your-mac). There is no download.
 2. In **Privacy**, read what Hover sends and how long it is kept, and accept the terms.
    Hover does not look at your screen or listen before that.
    Then, in **Permissions**, grant Accessibility for clicks and typing, Screen Recording for screen
@@ -34,32 +33,51 @@ If the orb asks you to sign in, click it to open **Vault**.
   If H can’t be reached at all, Hover says so.
 - When Holo has not answered after ten seconds, or turns a request down because it is too busy, the orb says so while Hover
   waits. If no answer comes, Hover stops and asks you to try again in a moment.
-- Keys are in `~/Library/Application Support/io.holodive.agent/vault.sealed`, encrypted for this Mac. Only your macOS
+- Keys are in `~/Library/Application Support/com.c1t1zen.hoverspeaks/vault.sealed`, encrypted for this Mac. Only your macOS
   user can read the file.
   To enter a key yourself, choose **Advanced**, paste the key and click **Save**.
 - If your organization restricts key creation or H cannot determine which organization to use,
   choose **Advanced** and use a key from the right organization.
 - **Disconnect** removes the key from this Mac. To revoke the key on H too, use
-  [Manage keys](https://platform.hcompany.ai/settings/api-keys). Keys created by the app start with `Hover - `.
+  [Manage keys](https://platform.hcompany.ai/settings/api-keys). Keys created by the app start with `Hover Speaks - `.
   An environment key remains available until you remove it from its source.
 
 ### Uninstalling
 
-Choose **Hover → Uninstall Hover…**. It deletes your keys, settings, app preferences, logs and the voice model, removes
-Hover's permissions and moves the app to the Trash. If you only drag Hover to the Trash, they stay on your Mac.
+Choose **Hover Speaks → Uninstall Hover Speaks…**. It deletes its keys, settings, app preferences and logs, removes its
+permissions and moves it to the Trash. The downloaded voice model is deleted too, unless H's Hover is on this Mac, since
+both use it. Nothing else of H's Hover is touched. If you only drag the app to the Trash, its files stay on your Mac.
+
+### Beside H's Hover
+
+The two apps have their own settings, keys, logs and links (`hoverspeaks://` here, `hover://` for H's). Nothing is copied
+between them. Both use ⌃H, ⌃⌘H and ⌘⇧.: run one at a time. Hover Speaks says so once when H's Hover is open.
 
 ### Updates
 
-Hover updates itself. It asks GitHub for the latest version when it opens, then once a day, and downloads it in the background.
-Without an answer, it tries again an hour later.
-The new version is installed when you quit Hover. To have it at once, choose **Restart to Update** in the Hover menu, under
-Hover’s icon in the menu bar, or in **Settings… → Permissions**. Hover never restarts on its own.
+Hover Speaks does not update itself. To update, run `git pull` in your copy of the source, then `scripts/build.sh --run`.
 
-**Check for Updates…**, in the same menus, asks right away. To stop the daily check and the downloads, turn off
-**Automatic updates** in **Settings… → Permissions**.
+## Time and cost
 
-Hover installs only a version signed by H. Up to 0.1.6, it cannot update itself: download
-[the latest version](https://github.com/hcompai/hover/releases/latest) once, quit Hover and drag the new one into Applications.
+A finished task shows one quiet line under its answer and in the list of past requests: “14 s · 6 steps · $0.004”. It is in
+French when the task was. It counts every model call made for the task, checks and dropped guesses included, from the
+tokens the server reported. It does not count speech services.
+
+| It says | It means |
+| --- | --- |
+| `$0.004` | The reported tokens at a known price: H's published prices as checked on 25 December 2026, or your own |
+| `at least $0.004` | A call ended without saying what it used |
+| `12k tokens` | No price is known for the model, so none is guessed. H publishes none for `holo4-27b-hover`, the default |
+| `free on your server` | The model runs on this Mac or at a private network address |
+| `cost unknown` | No call reported its use |
+
+To set a price, in dollars per million tokens (input, cached input, output):
+
+```bash
+defaults write com.c1t1zen.hoverspeaks prices -dict holo4-27b-hover "0.40,0.04,3.00"   # example figures
+```
+
+The figure is an estimate: your provider's bill is what counts. The task log keeps the totals as numbers.
 
 ## Keyboard and voice
 
@@ -101,7 +119,7 @@ Your hand pauses the task. Moving the pointer, scrolling, clicking or typing sto
 it is, a text stops where it is, no key or button stays down. The orb shows “Paused”. Two seconds after your last movement, Hover looks at the screen again and goes
 on. While a password field has the focus it waits longer, up to a minute. A question before a risky action is never answered by a pause. Press Esc twice, or the square on the orb, to stop for good. A hand that rests
 on the trackpad does not pause anything. Background work, which leaves you the pointer, does not pause.
-To have your input only delay the next action instead, run `defaults write io.holodive.agent touchPauses off` and start a new task.
+To have your input only delay the next action instead, run `defaults write com.c1t1zen.hoverspeaks touchPauses off` and start a new task.
 
 Say “Set the volume to 30%”, “A bit louder” or “Mute the sound”: Hover changes the Mac’s volume directly, without opening
 Control Center, and says the level it reads back. If the volume of your screen or audio interface can only be changed
@@ -239,7 +257,7 @@ come to the front. Large or custom interfaces may be unsupported.
 
 Use **App Preferences…** to save a short presentation preference for one running app. Clear the
 field and save to delete it. Notes are local plain text under
-`~/Library/Application Support/Hover/AppPreferences/` and accompany model requests for the
+`~/Library/Application Support/Hover Speaks/AppPreferences/` and accompany model requests for the
 matching app. Leave private information out. Hover only saves notes that you enter.
 
 See [the repeatable native and model checks](../bench/hybrid/README.md) for measurements and limits.

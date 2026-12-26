@@ -1,23 +1,23 @@
-# Developing Hover
+# Developing Hover Speaks
 
-[Hover](../README.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
+[Hover Speaks](../README.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
 
 ## Build from source
 
 Use an Apple Silicon Mac with the Command Line Tools and a macOS 26 SDK.
 The app targets macOS 14 and later. You can also build on a newer Mac and copy
-`build/Hover.app` to a Mac running macOS 14 or 15.
+`build/Hover Speaks.app` to a Mac running macOS 14 or 15.
 
 ```bash
-git clone https://github.com/hcompai/hover.git
-cd hover
+git clone https://github.com/c1t1zen1/hover-speaks.git
+cd hover-speaks
 scripts/build.sh --run
 ```
 
 If you already have a checkout, run just the last command from its root.
-It closes any running Hover instance before launch. Omit `--run` to build only.
+It closes a running Hover Speaks before launch, never H's Hover: the process is `HoverSpeaks`. Omit `--run` to build only.
 
-Before your first build, run `scripts/signing.sh` once so that macOS keeps Hover's permissions
+Before your first build, run `scripts/signing.sh` once so that macOS keeps the app's permissions
 across rebuilds ([details](#toolchain-and-signing)).
 
 | Command | Result |
@@ -25,7 +25,7 @@ across rebuilds ([details](#toolchain-and-signing)).
 | `scripts/dev.sh` | Try a change on a real task ([details](#try-a-change)) |
 | `scripts/test.sh` | Run local self-tests and replay the regression suite |
 | `scripts/lint.sh` | Check Swift, Python and JavaScript formatting |
-| `scripts/dmg.sh` | Package `dist/Hover.dmg` with `uv` |
+| `scripts/dmg.sh` | Package `dist/Hover-Speaks.dmg` with `uv` |
 
 ### Try a change
 
@@ -69,22 +69,13 @@ macOS may ask for permissions once more when you switch identities.
 The packaging script checks for bundled `.env` files and likely API keys before creating the installer.
 
 Every build uses the hardened runtime with the entitlements in `Resources/Hover.entitlements`.
-To release, raise the version in `scripts/build.sh`, merge it, then run the **Release** workflow on `main` with
-the new tag. It signs and notarizes `Hover.dmg` and drafts a release: write its notes and publish it.
-Publishing it is what sends the update: every Hover from 0.1.7 on reads `appcast.xml` in the latest release, then installs its
-`Hover.dmg` ([Sparkle](https://sparkle-project.org)). Keep both files in the release. A tag with a dash, such as `v0.1.8-preview`, makes a
-pre-release: nobody is updated to it.
-Without a tag, the workflow only keeps the notarized `Hover.dmg` and its `appcast.xml` in its artifacts.
+Hover Speaks has no update feed, and H's is never used: a release of H's Hover would replace this app. `HOVER_FEED_URL`
+sets a Sparkle feed of your own.
 
-```bash
-gh workflow run release.yml --ref main -f tag=v0.1.7
-```
-
-The certificate and the notary key are secrets of the `release` environment, which only `main` can use:
-`DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.
-
-To do the same on your Mac, import the Developer ID certificate into your keychain, save the
-notary key once, then build:
+The **Release** workflow (`gh workflow run release.yml --ref main -f tag=v1.0.0`) signs and notarizes `Hover-Speaks.dmg` with
+your Developer ID and drafts a release. It needs a `release` environment with the secrets `DEVELOPER_ID_P12_BASE64`,
+`DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`, which this fork does not have yet.
+To do the same on your Mac, import the certificate into your keychain, save the notary key once, then build:
 
 ```bash
 xcrun notarytool store-credentials hover-notary --key AuthKey.p8 --key-id KEY_ID --issuer ISSUER_ID
@@ -95,7 +86,7 @@ The first packaged build downloads the official Apple Silicon ElevenLabs CLI. Th
 the pinned archive against its SHA-256 digest, includes its MIT license and signs the helper before
 signing Hover. Use `HOVER_NO_ELEVENLABS_CLI=1 scripts/build.sh` for an offline build
 with manual speech keys. Swift compilation and offline tests require no CLI download. The first build also downloads
-Sparkle, checked in the same way (`scripts/sparkle.sh`). A build that H does not sign has no update feed: it never replaces itself.
+Sparkle, checked in the same way (`scripts/sparkle.sh`).
 
 The CLI runs with an isolated home directory and no inherited credentials. Its session lives in
 the Vault between calls. During login and refresh, the CLI uses a private temporary directory
@@ -114,12 +105,12 @@ or a `.env.holo` file after checking the Vault. The benchmark skips the Vault.
 ### Preview the setup window
 
 ```bash
-HOVER_PREVIEW=1 scripts/build.sh                                   # separate bundle id, no hover:// links
-build/Hover.app/Contents/MacOS/Hover --snapshot-setup /tmp/shots   # every page, light and dark, as PNG
-open -n build/Hover.app --args -setupOnly YES                         # the setup window alone
+HOVER_PREVIEW=1 scripts/build.sh                                   # separate bundle id, no hoverspeaks:// links
+"build/Hover Speaks.app/Contents/MacOS/HoverSpeaks" --snapshot-setup /tmp/shots   # every page, light and dark, as PNG
+open -n "build/Hover Speaks.app" --args -setupOnly YES                # the setup window alone
 ```
 
-`open -g hover://permissions` writes what macOS really grants to `~/Library/Logs/Hover/permissions.json`.
+`open -g hoverspeaks://permissions` writes what macOS really grants to `~/Library/Logs/Hover Speaks/permissions.json`.
 
 ## Regression tests
 
@@ -161,7 +152,7 @@ Turn on **Hover → Record Tasks on This Mac**, or run the task with `-logLevel 
 again with the prompt it had and with the one of your branch. Nothing is clicked.
 
 ```bash
-.build/swiftc/debug/HoverBench --replay ~/Library/Logs/Hover/TASK --step 4 --runs 5 --expect 'click .*Connect'
+.build/swiftc/debug/HoverBench --replay ~/Library/Logs/"Hover Speaks"/TASK --step 4 --runs 5 --expect 'click .*Connect'
 ```
 
 `--step` is the last one by default. `--expect` is a regular expression for the right decision: the command fails when this
