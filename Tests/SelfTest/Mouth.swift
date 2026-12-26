@@ -167,6 +167,7 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         t.apple.answer("Next.", .nothing)
         t.mouth.say(["Long.", "Next."], language: "en-US", as: .answer)
         check(await t.sound(), "it speaks")
+        try? await Task.sleep(nanoseconds: 50_000_000)
         t.mouth.stop()
         check(!t.mouth.busy && t.speaker.flushed == 1 && t.mouth.quietSince.isFinite, "stopped at once")
         try? await Task.sleep(nanoseconds: 50_000_000)

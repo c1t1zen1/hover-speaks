@@ -128,11 +128,11 @@ struct SpeechLine {
         return advance()
     }
 
-    /// The first sentence and the one after it are asked for. The first is played as its sound comes; the next one follows in the player once
-    /// both are complete, so that there is no gap, or takes the first place.
+    /// The first sentence is asked for, and the one after it as soon as the voice is done with the first, which still plays. The first is played as
+    /// its sound comes; the next one follows in the player once it is complete too, so that there is no gap, or takes the first place.
     private mutating func advance() -> [Order] {
         var orders: [Order] = []
-        for i in entries.indices.prefix(2) where !entries[i].asked {
+        for i in entries.indices.prefix(2) where !entries[i].asked && (i == 0 || entries[0].complete) {
             entries[i].asked = true
             orders.append(.render(entries[i].line, other: entries[i].other))
         }

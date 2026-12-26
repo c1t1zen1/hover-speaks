@@ -24,12 +24,14 @@ func speechLineChecks() {
     // Three sentences: the next one is asked for while the first plays, and the microphone opens once, at the end.
     do {
         var line = SpeechLine(), names: [Int: String] = [:]
-        check(told(line.add(["A", "B", "C"], language: "en", kind: .answer), &names) == ["ask A", "ask B"], "the first two are asked for")
+        check(told(line.add(["A", "B", "C"], language: "en", kind: .answer), &names) == ["ask A"], "the first one is asked for")
         check(!line.speaking && line.busy, "nothing is heard yet: the microphone is still open")
-        let a = id("A", names), b = id("B", names)
+        let a = id("A", names)
         check(told(line.sounds(a), &names) == ["close", "play A"], "the first sound closes the microphone and plays at once")
-        check(told(line.sounds(b) + line.complete(b), &names).isEmpty, "the next one waits: the first may still fail")
-        check(told(line.complete(a), &names) == ["play B"], "then follows it in the player, without a gap")
+        check(told(line.complete(a), &names) == ["ask B"], "the next one is asked for while it plays")
+        let b = id("B", names)
+        check(told(line.sounds(b), &names).isEmpty, "and waits until it is whole: it may still fail")
+        check(told(line.complete(b), &names) == ["play B"], "then follows in the player, without a gap")
         check(told(line.played(b + 1_000), &names).isEmpty, "a number nobody knows changes nothing")
         check(told(line.played(a), &names) == ["ask C"], "one more is asked for, the microphone stays closed")
         check(told(line.played(b), &names).isEmpty && line.speaking, "C is late: the microphone stays closed in between")
@@ -42,8 +44,9 @@ func speechLineChecks() {
     do {
         var line = SpeechLine(), names: [Int: String] = [:]
         _ = told(line.add(["A", "B"], language: "en", kind: .answer), &names)
-        let a = id("A", names), b = id("B", names)
-        _ = line.sounds(a)
+        let a = id("A", names)
+        _ = told(line.complete(a), &names)
+        let b = id("B", names)
         check(told(line.stop(), &names) == ["forget A", "forget B", "silence", "open"], "silence at once, and the microphone opens")
         check(told(line.stop(), &names).isEmpty, "once")
         check(told(line.add(["D"], language: "en", kind: .answer), &names) == ["ask D"], "a new reply")
@@ -54,13 +57,13 @@ func speechLineChecks() {
     do {
         var line = SpeechLine(), names: [Int: String] = [:]
         _ = told(line.add(["A", "B", "C"], language: "en", kind: .answer), &names)
-        let a = id("A", names), b = id("B", names)
-        check(told(line.failed(a), &names) == ["forget A", "forget B", "other A", "other B"], "the other voice takes over, the next sentence too")
-        check(told(line.sounds(a) + line.failed(a) + line.complete(b), &names).isEmpty, "the first voice comes too late")
+        let a = id("A", names)
+        check(told(line.failed(a), &names) == ["forget A", "other A"], "the other voice takes over")
+        check(told(line.sounds(a) + line.failed(a) + line.complete(a), &names).isEmpty, "the first voice comes too late")
         let a2 = id("A", names)
-        _ = line.complete(a2)
-        check(told(line.played(a2), &names) == ["other C"], "and it keeps the word for the rest of the reply")
+        check(told(line.complete(a2), &names) == ["other B", "close", "play A"], "and says the next sentence too")
         _ = line.complete(id("B", names))
+        check(told(line.played(a2), &names) == ["other C"], "and it keeps the word for the rest of the reply")
         _ = line.played(id("B", names))
         _ = line.complete(id("C", names))
         check(told(line.played(id("C", names)), &names) == ["open"], "until Hover is silent")
@@ -73,22 +76,22 @@ func speechLineChecks() {
         let a = id("A", names)
         _ = line.sounds(a)
         check(
-            told(line.failed(a), &names) == ["silence", "forget A", "forget B", "other A", "other B"],
+            told(line.failed(a), &names) == ["silence", "forget A", "other A"],
             "half a sentence is cut and said again: the microphone stays closed")
         check(line.speaking, "closed")
-        let a2 = id("A", names), b2 = id("B", names)
-        check(told(line.complete(a2), &names) == ["play A"], "said by the other voice")
+        let a2 = id("A", names)
+        check(told(line.complete(a2), &names) == ["other B", "play A"], "said by the other voice")
         check(
-            told(line.failed(b2), &names) == ["gave up B", "forget A", "forget B", "silence", "open"], "both voices failed: silent, the text is on the screen")
+            told(line.failed(id("B", names)), &names) == ["gave up B", "forget A", "forget B", "silence", "open"],
+            "both voices failed: silent, the text is on the screen")
         check(!line.busy, "and nothing waits")
     }
     do {
         var line = SpeechLine(), names: [Int: String] = [:]
         _ = told(line.add(["A", "B"], language: "en", kind: .answer), &names)
-        let a = id("A", names), b = id("B", names)
-        _ = line.sounds(a)
-        _ = line.complete(a)
-        check(told(line.failed(b), &names) == ["forget B", "other B"], "the sentence being heard is not cut when the next one fails")
+        let a = id("A", names)
+        _ = told(line.complete(a), &names)
+        check(told(line.failed(id("B", names)), &names) == ["forget B", "other B"], "the sentence being heard is not cut when the next one fails")
         check(told(line.failed(a), &names).isEmpty, "a sentence whose sound is complete cannot fail")
     }
     // An answer that is still being written.
