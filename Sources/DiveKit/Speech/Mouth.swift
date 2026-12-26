@@ -64,6 +64,7 @@ protocol SpeechOutput: AnyObject, Sendable {
     var speaking: Bool { line.speaking }
     /// The same, or a voice is preparing its first sentence.
     var busy: Bool { line.busy }
+    func saying(_ kind: SpokenText.Kind) -> Bool { line.lines.contains { $0.kind == kind } }
     /// Since when nothing is said: words that began before were not an answer to what was being said. Never, while something is.
     var quietSince: TimeInterval { line.busy ? .infinity : endedAt }
 

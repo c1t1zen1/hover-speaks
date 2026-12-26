@@ -39,19 +39,30 @@ struct EchoGuard {
         if let last = speeches.indices.last, speeches[last].until == nil { speeches[last].until = time }
     }
 
-    /// Whether words heard from `from` to `until` were Hover's own.
-    func isEcho(_ heard: String, from: TimeInterval, until: TimeInterval) -> Bool {
+    enum Voice {
+        case user, hover
+        /// Too short under Hover's voice to tell.
+        case unclear
+    }
+
+    /// Whose words were heard from `from` to `until`. In doubt, not the user's.
+    func voice(_ heard: String, from: TimeInterval, until: TimeInterval) -> Voice {
         let words = Self.words(heard)
-        guard !words.isEmpty, !always(heard) else { return false }
-        return speeches.contains { speech in
+        guard !words.isEmpty, !always(heard) else { return .user }
+        var voice = Voice.user
+        for speech in speeches {
             let end = speech.until ?? .infinity
-            guard until > speech.from, from < end + Self.memory else { return false }
+            guard until > speech.from, from < end + Self.memory else { continue }
             let likeness = Self.likeness(of: words, to: speech.words)
-            if agrees(heard), likeness == 1 { return true }
-            if until <= end + Self.tail { return from < end && until - from < Self.blip || likeness >= 0.5 }
-            // A speaker that is seconds late says whole sentences again. A user's answer repeats a few words of the question.
-            return words.count >= 7 && likeness >= 0.85
+            if agrees(heard), likeness == 1 { return .hover }
+            if until <= end + Self.tail {
+                if likeness >= 0.5 { return .hover }
+                if from < end, until - from < Self.blip { voice = .unclear }
+            } else if words.count >= 7, likeness >= 0.85 {
+                return .hover  // a speaker that is seconds late says whole sentences again; a user's answer repeats a few words of the question
+            }
         }
+        return voice
     }
 
     /// Letters and digits, folded. Chinese and Japanese characters count one by one: there are no spaces between their words.

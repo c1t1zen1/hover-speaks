@@ -120,6 +120,8 @@ public final class Ears: @unchecked Sendable {
     /// after a word or two, a shorter one, so a command ("left", "stop") goes out at once.
     public var probeSilence: TimeInterval = 0.4
     public var quickProbe: TimeInterval = 0.22
+    /// When the words last handed out were said, on the Mac's clock (main queue).
+    public private(set) var spoken: ClosedRange<TimeInterval>?
     /// Whether words are a complete command on their own (directions, keys, stop).
     public var isCommand: ((String) -> Bool)?
 
@@ -238,6 +240,12 @@ public final class Ears: @unchecked Sendable {
         }
     }
 
+    /// Hover spoke and the microphone was closed: what was heard before belongs to no answer, the last moment kept for a first syllable neither.
+    func forget() {
+        reset()
+        lock.withLock { preroll = Data() }
+    }
+
     /// Forget the words heard so far (the agent's own voice, a cancelled turn, a new turn).
     public func reset() {
         lock.lock()
@@ -333,6 +341,7 @@ public final class Ears: @unchecked Sendable {
     /// Push to talk released: the turn ends now. The service has the last word; without one, or when it does not
     /// answer, `FinalWords` reads up to 30 s of speech, and the live words are the fallback.
     public func holdEnd() {
+        let said = Self.clock(lock.withLock { voiceStart.map { Date().timeIntervalSince($0) } ?? 0 }, ago: 0)
         let (audio, live, span, held, spoken): (Data, String, TimeInterval, CloudSpeechSession?, Int) = lock.withLock {
             defer { holding = false; scribe = nil }
             return (utterance, localText, voiceStart.map { Date().timeIntervalSince($0) } ?? 0, scribe, order.started)
@@ -354,7 +363,7 @@ public final class Ears: @unchecked Sendable {
                 if words.isEmpty {
                     if failed, self.isLatest(spoken) { self.reportUnanswered() }
                 } else {
-                    self.handOut(words, spoken)
+                    self.handOut(words, spoken, said: said)
                 }
                 self.lock.withLock { if self.awaitedHold == spoken { self.awaitedHold = nil } }
             }
@@ -366,9 +375,16 @@ public final class Ears: @unchecked Sendable {
 
     /// Gives the words of utterance `spoken` to the agent, unless those of a later one went first: they can be late when
     /// the service was asked again, and "send it" must not run after "stop" (main queue).
-    private func handOut(_ text: String, _ spoken: Int) {
+    private func handOut(_ text: String, _ spoken: Int, said: ClosedRange<TimeInterval>) {
         guard lock.withLock({ order.handOut(spoken) }) else { return }
+        self.spoken = said
         onPartial?(text); onTurn?(text)
+    }
+
+    /// Something that began and ended so many seconds ago.
+    private static func clock(_ began: TimeInterval, ago ended: TimeInterval) -> ClosedRange<TimeInterval> {
+        let now = ProcessInfo.processInfo.systemUptime
+        return (now - max(began, ended))...(now - ended)
     }
 
     /// The service's words for a recording it did not hear to the end, when nothing on this Mac can read it.
@@ -499,6 +515,7 @@ public final class Ears: @unchecked Sendable {
         if let id, id != utteranceID || !heardVoice { lock.unlock(); return }
         let accepted = gate.accepts()
         let level = gate.level, voiced = gate.voiced
+        let said = Self.clock(gate.now - gate.startedAt, ago: max(0, gate.now - gate.lastVoiced))
         let audio = utterance, live = localText
         let stream = scribe; scribe = nil
         let done = segments
@@ -552,7 +569,7 @@ public final class Ears: @unchecked Sendable {
             let learned: Float? = self.lock.withLock { self.gate.learnLevel(level) }
             if let learned { Preferences.setVoiceLevel(Double(learned), for: mic) }
             let words = text
-            DispatchQueue.main.async { self.handOut(words, spoken) }
+            DispatchQueue.main.async { self.handOut(words, spoken, said: said) }
         }
     }
 

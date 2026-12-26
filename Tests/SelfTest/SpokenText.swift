@@ -39,7 +39,7 @@ func spokenTextChecks() {
 
     /// An answer written letter by letter: what is said before its end, and after.
     func aloud(_ text: String, _ talk: Talk, asks: Bool = false, order: Bool = false, final: String? = nil, language: String = "en-US") -> [[String]] {
-        var answer = AnswerAloud(talk: talk, language: language), early: [String] = []
+        var answer = AnswerAloud(talk: talk) { _ in language }, early: [String] = []
         for end in text.indices { early += answer.write(String(text[...end])) }
         return [early, answer.end(final ?? text, asks: asks, order: order)]
     }

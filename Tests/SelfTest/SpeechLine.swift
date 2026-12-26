@@ -137,6 +137,7 @@ func speechLineChecks() {
 func echoGuardChecks() {
     let refusals: Set<String> = ["stop", "no", "non"], yes: Set<String> = ["yes", "oui", "send it", "ok"]
     func key(_ s: String) -> String { EchoGuard.words(s).joined(separator: " ") }
+    func isEcho(_ echo: EchoGuard, _ words: String, _ from: Double, _ until: Double) -> Bool { echo.voice(words, from: from, until: until) != .user }
     func heard(_ says: [String], from: Double = 10, until: Double? = 14) -> EchoGuard {
         var echo = EchoGuard(always: { refusals.contains(key($0)) }, agrees: { yes.contains(key($0)) })
         for text in says { echo.says(text, at: from) }
@@ -153,23 +154,26 @@ func echoGuardChecks() {
         ("you have three meetings today the first", 19, 21, false),  // long over
         ("hm", 12, 12.4, true), ("stop", 12, 12.4, false), ("No!", 12, 12.4, false), ("stop", 14.1, 14.4, false), ("", 12, 13, false), ("…", 12, 13, false),
         ("open Safari", 5, 6, false),
-    ] { check(meetings.isEcho(words, from: from, until: until) == echo, "“\(words)” at \(from) \(echo ? "is" : "is not") Hover's voice") }
+    ] { check(isEcho(meetings, words, from, until) == echo, "“\(words)” at \(from) \(echo ? "is" : "is not") Hover's voice") }
 
     let asks = heard(["Shall I send it? Say yes."])
-    check(asks.isEcho("yes", from: 14.1, until: 14.4) && asks.isEcho("Yes.", from: 15.5, until: 15.9), "a yes that Hover just said is no answer")
-    check(!asks.isEcho("yes", from: 18.1, until: 18.4), "later it is")
-    check(!heard(["Send this email to Camille?"]).isEcho("yes", from: 14.1, until: 14.4), "a quick yes to a question without the word is one")
-    check(heard(["Send this email to Camille?"]).isEcho("yes", from: 13.5, until: 13.9), "but a sound under the question is not sure enough")
-    check(heard(["Shall I send it?"]).isEcho("send it", from: 13.9, until: 14.4), "the end of the question is no order")
-    check(heard(["Still talking about the weather"], until: nil).isEcho("about the weather", from: 12, until: 13), "while it speaks")
-    check(!heard([]).isEcho("yes", from: 1, until: 2), "Hover said nothing")
-    check(heard(["会議は三つあります"]).isEcho("会議は三つ", from: 11, until: 12.5) && !heard(["会議は三つあります"]).isEcho("明日はどう", from: 11, until: 12.5), "without spaces")
+    check(isEcho(asks, "yes", 14.1, 14.4) && isEcho(asks, "Yes.", 15.5, 15.9), "a yes that Hover just said is no answer")
+    check(!isEcho(asks, "yes", 18.1, 18.4), "later it is")
+    check(!isEcho(heard(["Send this email to Camille?"]), "yes", 14.1, 14.4), "a quick yes to a question without the word is one")
+    check(isEcho(heard(["Send this email to Camille?"]), "yes", 13.5, 13.9), "but a sound under the question is not sure enough")
+    check(isEcho(heard(["Shall I send it?"]), "send it", 13.9, 14.4), "the end of the question is no order")
+    check(isEcho(heard(["Still talking about the weather"], until: nil), "about the weather", 12, 13), "while it speaks")
+    check(!isEcho(heard([]), "yes", 1, 2), "Hover said nothing")
+    check(isEcho(heard(["会議は三つあります"]), "会議は三つ", 11, 12.5) && !isEcho(heard(["会議は三つあります"]), "明日はどう", 11, 12.5), "without spaces")
     check(EchoGuard.words("L’été, à 9:30 !") == ["l", "ete", "a", "9", "30"], "words are compared without marks and accents")
+    check(
+        meetings.voice("hm", from: 12, until: 12.4) == .unclear && meetings.voice("three", from: 12, until: 12.4) == .hover,
+        "a short sound is not held against it")
     // Two speeches: the words of the first are not those of the second.
     var two = heard(["The red one."])
     two.says("Which size?", at: 30)
     two.silent(at: 31)
-    check(!two.isEcho("the red one", from: 30.2, until: 31.2) && two.isEcho("which size", from: 30.2, until: 31.2), "each speech at its own time")
+    check(!isEcho(two, "the red one", 30.2, 31.2) && isEcho(two, "which size", 30.2, 31.2), "each speech at its own time")
 }
 
 // The sound of a sentence, in pieces of any size.

@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// Microphone capture: native buffers for on-device recognition (`onBuffer`), optional
-/// 16 kHz PCM16 chunks (`onMicrophone`), and a 24 kHz PCM16 player.
+/// 16 kHz PCM16 chunks (`onMicrophone`), and a 24 kHz PCM16 player for Hover's voice.
 public final class VoiceIO: @unchecked Sendable {
     public enum VoiceError: Error, CustomStringConvertible {
         case microphoneDenied, echoCancellationUnavailable, engine(String)
@@ -25,6 +25,12 @@ public final class VoiceIO: @unchecked Sendable {
     /// The microphone went quiet and could not be opened again; any queue. Capture has stopped.
     public var onLost: ((String) -> Void)?
     public private(set) var muted = false
+    /// Hover's own player does not close the microphone: only where the echo test passed (`EchoTest`).
+    var listensWhileSpeaking = false
+    /// A voice is being tried in the settings: no microphone hears it.
+    static var hushed = false
+    /// A microphone is open.
+    private(set) static var inUse = false
     public private(set) var echoCancellationActive = false
 
     static func wantsEchoCancellation(_ defaults: UserDefaults = .standard) -> Bool {
@@ -46,12 +52,13 @@ public final class VoiceIO: @unchecked Sendable {
     private var watch: DispatchSourceTimer?
     private var observer: NSObjectProtocol?
     private var lastError = "no sound from it"
-    private let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     private let micFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
     private var converter: AVAudioConverter?
     private var pending = Data()
     private let lock = NSLock()
     private var scheduled = 0
+    /// Counts the times the player was emptied: what was in it before calls back late.
+    private var round = 0
     private var quietUntil = Date.distantPast
     public private(set) var running = false
 
@@ -79,7 +86,7 @@ public final class VoiceIO: @unchecked Sendable {
         }
     }
 
-    /// Whether the model's voice is still playing.
+    /// Whether Hover's voice is still playing.
     public var speaking: Bool { lock.lock(); defer { lock.unlock() }; return scheduled > 0 }
 
     public func start() async throws {
@@ -89,6 +96,7 @@ public final class VoiceIO: @unchecked Sendable {
             lock.withLock { health = CaptureHealth(now: Self.now()) }
             try open()
             running = true
+            Self.inUse = true
             let timer = DispatchSource.makeTimerSource(queue: control)
             timer.schedule(deadline: .now() + 1, repeating: 1)
             timer.setEventHandler { [weak self] in self?.checkHealth() }
@@ -132,7 +140,7 @@ public final class VoiceIO: @unchecked Sendable {
             }
         }
         engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: outFormat)
+        engine.connect(player, to: engine.mainMixerNode, format: SpeechPlayer.format)
 
         let hw = input.outputFormat(forBus: 0)
         guard hw.sampleRate > 0, hw.channelCount > 0 else { throw VoiceError.engine("no microphone input") }
@@ -186,6 +194,7 @@ public final class VoiceIO: @unchecked Sendable {
     private func shutDown() {
         watch?.cancel(); watch = nil
         running = false
+        Self.inUse = false
         close()
     }
 
@@ -196,7 +205,7 @@ public final class VoiceIO: @unchecked Sendable {
         player.stop()
         engine.stop()
         echoCancellationActive = false
-        lock.lock(); scheduled = 0; pending.removeAll(); lock.unlock()
+        lock.lock(); scheduled = 0; round += 1; pending.removeAll(); lock.unlock()
     }
 
     public func setMuted(_ on: Bool) { muted = on }
@@ -218,7 +227,7 @@ public final class VoiceIO: @unchecked Sendable {
 
     private func capture(_ buffer: AVAudioPCMBuffer) {
         guard let converter else { return }
-        if !muted, !speaking { onBuffer?(buffer) }
+        if !muted, !Self.hushed, listensWhileSpeaking || !speaking { onBuffer?(buffer) }
         if let ch = buffer.floatChannelData?[0] {
             var peak: Float = 0
             for i in stride(from: 0, to: Int(buffer.frameLength), by: 8) { peak = max(peak, abs(ch[i])) }
@@ -239,7 +248,7 @@ public final class VoiceIO: @unchecked Sendable {
         lock.lock()
         // Echo gate: while the model's voice plays (and briefly after), send silence so the
         // model never hears itself through the speakers.
-        let echo = scheduled > 0 || Date() < quietUntil
+        let echo = !listensWhileSpeaking && (scheduled > 0 || Date() < quietUntil)
         pending.append(muted || echo ? Data(count: chunk.count) : chunk)
         let ready = pending.count >= 3200 ? pending : nil  // 100 ms
         if ready != nil { pending.removeAll(keepingCapacity: true) }
@@ -247,33 +256,44 @@ public final class VoiceIO: @unchecked Sendable {
         if let ready { onMicrophone?(ready) }
     }
 
-    /// Plays model audio (24 kHz mono PCM16).
-    public func play(_ pcm: Data) {
-        guard running else { return }
-        let frames = pcm.count / 2
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: AVAudioFrameCount(frames)) else { return }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        let dst = buffer.floatChannelData![0]
-        pcm.withUnsafeBytes { raw in
-            let src = raw.bindMemory(to: Int16.self)
-            for i in 0..<frames { dst[i] = Float(Int16(littleEndian: src[i])) / 32768 }
+    /// Plays Hover's voice (24 kHz mono PCM16), which echo cancellation then takes out of the microphone. The player belongs to `control`: a device
+    /// that changes replaces it.
+    func play(_ sound: Data, heard: @escaping @Sendable (Bool) -> Void) {
+        control.async { [weak self] in
+            guard let self, self.running, self.engine.isRunning, let buffer = SpeechPlayer.buffer(sound) else { return heard(false) }
+            let mine: Int = self.lock.withLock {
+                self.scheduled += 1
+                return self.round
+            }
+            self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                self?.over(mine)
+                heard(true)
+            }
+            if !self.player.isPlaying { self.player.play() }
         }
-        lock.lock(); scheduled += 1; lock.unlock()
-        player.scheduleBuffer(buffer) { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            self.scheduled = max(0, self.scheduled - 1)
-            if self.scheduled == 0 { self.quietUntil = Date().addingTimeInterval(0.4) }
-            self.lock.unlock()
-        }
-        if !player.isPlaying { player.play() }
     }
 
-    /// The user talked over the model: drop what is queued.
-    public func flush() {
-        guard running else { return }
-        player.stop()
-        lock.lock(); scheduled = 0; quietUntil = Date().addingTimeInterval(0.4); lock.unlock()
-        player.play()
+    private func over(_ mine: Int) {
+        lock.withLock {
+            guard mine == round else { return }
+            scheduled = max(0, scheduled - 1)
+            if scheduled == 0 { quietUntil = Date().addingTimeInterval(0.4) }
+        }
+    }
+
+    /// Hover stops speaking: drops what is queued.
+    func flush() {
+        control.async { [weak self] in
+            guard let self, self.running else { return }
+            self.lock.withLock {
+                self.scheduled = 0
+                self.round += 1
+                self.quietUntil = Date().addingTimeInterval(0.4)
+            }
+            self.player.stop()
+            if self.engine.isRunning { self.player.play() }
+        }
     }
 }
+
+extension VoiceIO: SpeechOutput {}

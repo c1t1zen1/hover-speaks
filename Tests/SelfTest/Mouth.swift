@@ -109,7 +109,7 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(kinds == [.answer] && t.local.sentences.isEmpty && t.apple.sentences == ["One.", "Two.", "Three."], "each sentence once: \(t.apple.sentences)")
         check(abs(t.speaker.seconds - 3 * (0.05 + SpeechSound.pause)) < 0.01, "all of it was played: \(t.speaker.seconds) s")
         let quiet = t.mouth.quietSince
-        check(quiet.isFinite && t.mouth.echo.isEcho("two three", from: quiet - 0.3, until: quiet + 0.1), "and its own words are known")
+        check(quiet.isFinite && t.mouth.echo.voice("two three", from: quiet - 0.3, until: quiet + 0.1) == .hover, "and its own words are known")
     }
     for (answer, name) in [(TestVoice.Answer.silence, "silence"), (.error, "an error"), (.nothing, "nothing at all")] {
         let t = Bench()

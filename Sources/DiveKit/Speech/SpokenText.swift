@@ -212,14 +212,16 @@ enum SpokenText {
 /// What is said of one answer, while it is written and once it is complete.
 struct AnswerAloud {
     let talk: Talk
-    /// The language of its voice ("fr-FR"), for the few words of Hover's own.
-    let language: String
+    /// Tells the language of a text ("fr-FR"): asked once, when there is a sentence to say.
+    private let tongue: (String) -> String
+    /// The language of its voice, once something is said.
+    private(set) var language = ""
     private var feed = SentenceFeed()
     /// Finished sentences that were not said.
     private var kept: [String] = []
     private var began = false, saidSomething = false
 
-    init(talk: Talk, language: String) { (self.talk, self.language) = (talk, language) }
+    init(talk: Talk, language: @escaping (String) -> String) { (self.talk, tongue) = (talk, language) }
 
     /// The text so far → what can be said now. `normal` says the first sentence at once and keeps the second for the end: a question may come there.
     mutating func write(_ text: String) -> [String] {
@@ -227,6 +229,7 @@ struct AnswerAloud {
         let new = feed.feed(text)
         guard !new.isEmpty else { return [] }
         began = true
+        if language.isEmpty { language = tongue(text) }
         if talk == .chatty { return say(new) }
         kept = Array(new.dropFirst())
         return say(Array(new.prefix(1)))
@@ -236,6 +239,7 @@ struct AnswerAloud {
     /// When it is not the text that was written, no sentence is said twice.
     mutating func end(_ text: String, asks: Bool, order: Bool = false) -> [String] {
         let left = Set((kept + feed.finish(text)).map(SentenceFeed.key)), units = SpokenText.units(SentenceFeed.cut(text))
+        if language.isEmpty { language = tongue(text) }
         func open(_ unit: [String]) -> [String] { unit.filter { left.contains(SentenceFeed.key($0)) } }
         let lines: [String]
         if talk == .chatty || order {
