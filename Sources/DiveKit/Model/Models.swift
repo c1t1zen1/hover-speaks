@@ -25,7 +25,7 @@ public enum HoloModels {
     /// actions: a misread there shows on the next screen, a wrong answer to the user does not.
     static let dense = [main, "holo4-27b"]
 
-    /// Per-model endpoints: `defaults write io.holodive.agent endpoints -dict my-model http://127.0.0.1:8000/v1 …`,
+    /// Per-model endpoints: `defaults write com.c1t1zen.hoverspeaks endpoints -dict my-model http://127.0.0.1:8000/v1 …`,
     /// else `HOLO_ENDPOINTS=my-model=http://…/v1,other=http://…/v1` (environment or `.env.holo`). Read once.
     static let overrides: [String: String] = {
         var out: [String: String] = [:]

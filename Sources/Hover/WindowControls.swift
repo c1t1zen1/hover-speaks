@@ -115,7 +115,7 @@ extension AppDelegate {
 
     private func notice(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Hover"
+        alert.messageText = AppIdentity.name
         alert.informativeText = message
         alert.runModal()
     }

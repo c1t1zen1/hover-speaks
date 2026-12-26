@@ -8,9 +8,9 @@ extension AppDelegate {
         guard app.pathExtension == "app", let bundle = Bundle.main.bundleIdentifier, !bundle.isEmpty else { return }
         let dialog = NSAlert()
         dialog.alertStyle = .warning
-        dialog.messageText = "Uninstall Hover?"
+        dialog.messageText = "Uninstall \(AppIdentity.name)?"
         dialog.informativeText =
-            "This deletes your keys, settings, app preferences, logs and the voice model from this Mac, removes Hover’s permissions and moves the app to the Trash. The deleted data can’t be recovered.\n\nYour H account stays. To revoke the key Hover used, go to platform.hcompany.ai."
+            "This deletes the keys, settings, app preferences and logs of Hover Speaks, removes its permissions and moves it to the Trash. The voice model is deleted too, unless H’s Hover is on this Mac. The deleted data can’t be recovered.\n\nNothing of H’s Hover is touched. Your H account stays: to revoke the key, go to platform.hcompany.ai."
         let uninstall = dialog.addButton(withTitle: "Uninstall")
         uninstall.hasDestructiveAction = true
         uninstall.keyEquivalent = ""  // Return must not delete everything
@@ -26,7 +26,7 @@ extension AppDelegate {
         do { try FileManager.default.trashItem(at: app, resultingItemURL: nil) } catch { left.append(app) }
         if !left.isEmpty {
             let rest = NSAlert()
-            rest.messageText = "Some of Hover is still on this Mac"
+            rest.messageText = "Some of \(AppIdentity.name) is still on this Mac"
             rest.informativeText = "Move these to the Trash yourself:\n\n" + left.map(\.path).joined(separator: "\n")
             rest.runModal()
         }

@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// Per-task log: ~/Library/Logs/Hover/<time>-<uuid>/{log.jsonl, step-N.jpg, request-N.json}.
+/// Per-task log: ~/Library/Logs/Hover Speaks/<time>-<uuid>/{log.jsonl, step-N.jpg, request-N.json}.
 /// Never receives credentials.
 ///
-/// Level (`defaults write io.holodive.agent logLevel off|metrics|debug`):
+/// Level (`defaults write com.c1t1zen.hoverspeaks logLevel off|metrics|debug`):
 /// - `off`: nothing is written.
 /// - `metrics` (default): timings, event types, command verbs and error events. No screenshots, and
 ///   no task, speech, transcript or typed text.
@@ -29,7 +29,7 @@ public final class TaskLog: @unchecked Sendable {
     /// HOVER_LOG_ROOT moves the logs elsewhere (benches keep their runs out of the field logs).
     public static var root: URL {
         if let custom = ProcessInfo.processInfo.environment["HOVER_LOG_ROOT"], !custom.isEmpty { return URL(fileURLWithPath: custom) }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Hover")
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/\(AppIdentity.name)")
     }
 
     /// Only these fields can reach the default log. Raw payloads belong in debug.

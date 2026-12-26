@@ -14,6 +14,8 @@ import DiveKit
     var stopHotKeys: [UInt32: EventHotKeyRef] = [:]
     var voiceHotKey: EventHotKeyRef?
     var talkHotKey: EventHotKeyRef?
+    var talkKeyTaken = false
+    var toldAboutShortcut = false
     var hotKey: EventHotKeyRef?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -169,6 +171,7 @@ import DiveKit
         buildMenu()
         menuBarIcon = MenuBarIcon { [weak self] in self?.menuBarLines() ?? [] }
         registerHotKey()
+        watchForOtherHover()
         DispatchQueue.global(qos: .utility).async { TaskLog.eraseOldRecordings() }
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
@@ -592,7 +595,7 @@ import DiveKit
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let app = NSMenu()
-        app.addItem(withTitle: "About Hover", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About \(AppIdentity.name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         if Updater.available { app.addItem(withTitle: updateTitle, action: #selector(update), keyEquivalent: "") }
         app.addItem(.separator())
         app.addItem(withTitle: "Type a Request", action: #selector(openBar), keyEquivalent: "n")
@@ -635,10 +638,10 @@ import DiveKit
         hidden.submenu = hiddenMenu()
         app.addItem(hidden)
         app.addItem(.separator())
-        app.addItem(withTitle: "Uninstall Hover…", action: #selector(uninstallHover), keyEquivalent: "")
+        app.addItem(withTitle: "Uninstall \(AppIdentity.name)…", action: #selector(uninstallHover), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Hover", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit Hover", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Hide \(AppIdentity.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit \(AppIdentity.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for i in app.items where i.action.map({ !["orderFrontStandardAboutPanel:", "hide:", "terminate:"].contains(NSStringFromSelector($0)) }) ?? false {
             i.target = self
         }
@@ -881,33 +884,34 @@ import DiveKit
             UInt32(kVK_ANSI_V), UInt32(controlKey | optionKey),
             EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &voiceHotKey)
         // ⌃H: start listening; each sentence goes when you pause; ⌃H again closes the microphone.
-        RegisterEventHotKey(
-            UInt32(kVK_ANSI_H), UInt32(controlKey),
-            EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &talkHotKey)
+        talkKeyTaken =
+            RegisterEventHotKey(
+                UInt32(kVK_ANSI_H), UInt32(controlKey),
+                EventHotKeyID(signature: signature, id: 3), GetApplicationEventTarget(), 0, &talkHotKey) != noErr
     }
 
     @objc private func layoutChanged() { listenForStop() }
 
-    // MARK: hover:// URLs
+    // MARK: hoverspeaks:// URLs
     //
     // Any web page or app can open these, so by default they can only open the request field,
     // offer a task the user reviews first (`LinkReview`) or stop a task.
-    // Scripting and tests opt in with: defaults write io.holodive.agent allowURLControl -bool YES
-    //   hover://run?task=…     start a task (default: show it for review first)
-    //   hover://exec?lines=…   run command lines without a model
-    //   hover://steer?text=…   tell the running task something
-    //   hover://voice          start a voice session
-    //   hover://resume         continue the last stopped task
-    //   hover://snapshot       debug screenshot including Hover's overlays
-    //   hover://preview        play made-up steps; hover://details, hover://orbdebug: the list under the orb
-    //   hover://composer       open / close the request field
-    //   hover://permissions    write what macOS grants to a local file
-    //   hover://stop
-    // Links written before the app was renamed (holoprime://) work the same.
+    // Scripting and tests opt in with: defaults write com.c1t1zen.hoverspeaks allowURLControl -bool YES
+    //   hoverspeaks://run?task=…     start a task (default: show it for review first)
+    //   hoverspeaks://exec?lines=…   run command lines without a model
+    //   hoverspeaks://steer?text=…   tell the running task something
+    //   hoverspeaks://voice          start a voice session
+    //   hoverspeaks://resume         continue the last stopped task
+    //   hoverspeaks://snapshot       debug screenshot including Hover's overlays
+    //   hoverspeaks://preview        play made-up steps; hoverspeaks://details, hoverspeaks://orbdebug: the list under the orb
+    //   hoverspeaks://composer       open / close the request field
+    //   hoverspeaks://permissions    write what macOS grants to a local file
+    //   hoverspeaks://stop
+    // Only these: `hover://` and `holoprime://` belong to H's Hover.
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-            let url = URLComponents(string: raw), ["hover", "holoprime"].contains(url.scheme)
+            let url = URLComponents(string: raw), url.scheme == AppIdentity.scheme
         else { return }
         let value = { (name: String) in url.queryItems?.first { $0.name == name }?.value }
         let scripting = Preferences.allowURLControl
@@ -1006,7 +1010,6 @@ MainActor.assumeIsolated {
         SetupSnapshot.render(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         exit(0)
     }
-    if Bundle.main.bundleIdentifier?.hasSuffix(".preview") != true { FormerName.moveFiles() }
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()

@@ -6,7 +6,7 @@ public struct AppPreferences {
     private let folder: URL
     public static let limit = 500
     public init() {
-        self.init(folder: URL.applicationSupportDirectory.appendingPathComponent("Hover/AppPreferences", isDirectory: true))
+        self.init(folder: URL.applicationSupportDirectory.appendingPathComponent("\(AppIdentity.name)/AppPreferences", isDirectory: true))
     }
     init(folder: URL) { self.folder = folder }
 

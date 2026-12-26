@@ -99,13 +99,27 @@ private func uninstallChecks(in home: URL) {
         }
     }
     func there(_ path: String) -> Bool { fm.fileExists(atPath: home.appendingPathComponent(path).path) }
-    let shared = ["Library/Logs/Hover/1/log.jsonl", "Library/Application Support/Hover/AppPreferences/a.txt", ".cache/parakeet/parakeet_vocab.json"]
-    let own = ["Library/Application Support/io.holodive.agent/vault.sealed", "Library/Caches/io.holodive.agent/a"]
-    let preview = "Library/Application Support/io.holodive.agent.preview/vault.sealed"
+    let model = ".cache/parakeet/parakeet_vocab.json"
+    let shared = ["Library/Logs/Hover Speaks/1/log.jsonl", "Library/Application Support/Hover Speaks/AppPreferences/a.txt"]
+    let own = ["Library/Application Support/com.c1t1zen.hoverspeaks/vault.sealed", "Library/Caches/com.c1t1zen.hoverspeaks/a"]
+    let preview = "Library/Application Support/com.c1t1zen.hoverspeaks.preview/vault.sealed"
+    let hs = [
+        "Library/Application Support/io.holodive.agent/vault.sealed", "Library/Application Support/Hover/AppPreferences/a.txt",
+        "Library/Application Support/HoloPrime/a", "Library/Logs/Hover/1/log.jsonl",
+    ]
     let others = ["Library/Application Support/Other/a", "Library/Logs/other.log", ".cache/other/a"]
-    make(shared + own + [preview] + others)
-    check(Uninstall.erase(home: home, bundle: "io.holodive.agent.preview").isEmpty && !there(preview), "a preview build deletes its own keys")
+    make(shared + own + hs + [model, preview] + others)
+    check(Uninstall.erase(home: home, bundle: "com.c1t1zen.hoverspeaks.preview").isEmpty && !there(preview), "a preview build deletes its own keys")
     check((shared + own).allSatisfy(there), "and leaves the installed app's files")
-    check(Uninstall.erase(home: home, bundle: "io.holodive.agent").isEmpty && !(shared + own).contains(where: there), "Hover deletes all of its files")
+    check(Uninstall.erase(home: home, bundle: "io.holodive.agent").isEmpty && hs.allSatisfy(there), "H's Hover is never uninstalled from here")
+    check(Uninstall.erase(home: home, bundle: "com.c1t1zen.hoverspeaks").isEmpty && !(shared + own).contains(where: there), "all of its own files go")
+    check(hs.allSatisfy(there), "and nothing of H's Hover")
+    check(there(model), "the voice model H's Hover shares stays")
+    for path in [
+        "Library/Application Support/io.holodive.agent", "Library/Application Support/Hover", "Library/Application Support/HoloPrime", "Library/Logs/Hover",
+    ] {
+        try? fm.removeItem(at: home.appendingPathComponent(path))
+    }
+    check(Uninstall.erase(home: home, bundle: "com.c1t1zen.hoverspeaks").isEmpty && !there(model), "without H's Hover the voice model goes too")
     check(others.allSatisfy(there), "and nobody else's")
 }

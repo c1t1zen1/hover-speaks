@@ -121,7 +121,7 @@ import Foundation
 
         // A unique label avoids revoking an existing key on this or another Mac.
         let keys = "organizations/\(org.uuidString.lowercased())/keys/"
-        let name = "Hover - " + UUID().uuidString.prefix(8)
+        let name = "\(AppIdentity.name) - " + UUID().uuidString.prefix(8)
         // Once the POST is sent, keep its response even on cancellation so we can revoke the new key.
         try Task.checkCancellation()
         let data = try await Task { try await request(keys, token: token, body: ["name": String(name)], failure: .create) }.value

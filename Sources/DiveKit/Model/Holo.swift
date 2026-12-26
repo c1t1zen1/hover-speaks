@@ -8,7 +8,7 @@ import Foundation
 /// - `stream: true`, and every tool call is handed out the moment its JSON arguments close,
 ///   so the first action can run while the model is still writing the next one.
 public final class HoloClient: @unchecked Sendable {
-    /// The OpenAI-compatible base URL: `defaults write io.holodive.agent baseURL URL`, else HOLO_BASE_URL (environment or
+    /// The OpenAI-compatible base URL: `defaults write com.c1t1zen.hoverspeaks baseURL URL`, else HOLO_BASE_URL (environment or
     /// `.env.holo`), else the H Models API. A self-hosted vLLM needs no H key and has no per-minute limit.
     /// H's Models API: the server that took the key (`HServer`).
     public static var defaultBaseURL: String { HServer.current.base }
@@ -170,7 +170,7 @@ public final class HoloClient: @unchecked Sendable {
     /// screenshot request (250 KB) on a fresh connection took 0.78 s and the second 0.32 s, against 0.17 s once the
     /// connection had carried half a megabyte (measured 19 Dec). So the warm-up also sends one 512 KB request that the
     /// server turns down at once (an unknown model: no GPU time, nothing billed); the connection then stays at full speed
-    /// through the 20 s keep-alive (checked after 60 s idle). `defaults write io.holodive.agent warmRamp -bool NO`
+    /// through the 20 s keep-alive (checked after 60 s idle). `defaults write com.c1t1zen.hoverspeaks warmRamp -bool NO`
     /// turns it off.
     static let rampBody: Data =
         (try? JSONSerialization.data(withJSONObject: [

@@ -11,7 +11,7 @@ import DiveKit
         self.lines = lines
         super.init()
         item.button?.image = Self.mark()
-        item.button?.toolTip = AppDelegate.branch.map { "Hover, \($0)" } ?? "Hover"
+        item.button?.toolTip = AppDelegate.branch.map { "\(AppIdentity.name), \($0)" } ?? AppIdentity.name
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -30,7 +30,7 @@ import DiveKit
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Hover"
+        image.accessibilityDescription = AppIdentity.name
         return image
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 
 /// Apps whose windows no model ever sees: left out of every screenshot. Password managers by default; the user edits
-/// the list in the menu (Hidden from Holo) or with `defaults write io.holodive.agent hiddenApps -array BUNDLE_ID …`.
+/// the list in the menu (Hidden from Holo) or with `defaults write com.c1t1zen.hoverspeaks hiddenApps -array BUNDLE_ID …`.
 public enum HiddenApps {
     static let passwordManagers = [
         "com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7",

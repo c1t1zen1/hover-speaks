@@ -15,13 +15,13 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "build/Hover.app"
+APP = ROOT / "build/Hover Speaks.app"
 sys.path.insert(0, str(ROOT / "scripts"))
 report = __import__("dev-report")
 
 
 def quit_hover():
-    subprocess.run(["pkill", "-f", f"^{APP}/Contents/MacOS/Hover"])
+    subprocess.run(["pkill", "-f", f"^{APP}/Contents/MacOS/HoverSpeaks"])
 
 
 def main() -> int:
