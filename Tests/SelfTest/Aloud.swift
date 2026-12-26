@@ -135,24 +135,10 @@ func voiceChoiceChecks() {
     // The first sentence is said while the answer is being written; the rest once, at its end.
     do {
         let (agent, silent) = speaker()
-        let screen = Frame(jpeg: Data(), pixelSize: CGSize(width: 1000, height: 1000), bounds: CGRect(x: 0, y: 0, width: 1000, height: 1000), displayID: 0)
-        var early: [String] = []
-        let outcome = await agent.workLoop("What meetings do I have today?", gen: 0, start: 0, gate: nil, initialFrame: screen, reading: .init(traits: [])) {
-            _ in
-            AsyncThrowingStream { stream in
-                Task { @MainActor in
-                    for end in answer.indices { stream.yield(.answerPreview(String(answer[...end]))) }
-                    try? await Task.sleep(nanoseconds: 100_000_000)
-                    early = silent.apple.sentences
-                    let arguments = String(decoding: try! JSONSerialization.data(withJSONObject: ["content": answer]), as: UTF8.self)
-                    stream.yield(.toolCall(.init(id: "1", name: "answer", arguments: arguments)))
-                    stream.finish()
-                }
-            }
-        }
-        guard case .answered(let text) = outcome else { return check(false, "the question is answered: \(outcome)") }
-        check(early == ["You have three meetings."], "said before the answer is complete: \(early)")
-        agent.emit(0, .finished(text))
+        for end in answer.indices { agent.aloud.write(String(answer[...end])) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        check(silent.apple.sentences == ["You have three meetings."], "said before the answer is complete: \(silent.apple.sentences)")
+        agent.emit(0, .finished(answer))
         let heard = await said(silent)
         check(heard == ["You have three meetings.", "The first is at nine."], "and never twice: \(heard)")
     }
@@ -173,7 +159,13 @@ func voiceChoiceChecks() {
     }
     for (name, stop) in [
         ("stop", { $0.stop("Stopped") }), ("the button", { $0.stopTask("Stopped with the button") }), ("“stop”", { $0.turn("stop", gen: 0) }),
-        ("typed words", { $0.steer("stop") }),
+        (
+            "typed words",
+            {
+                ($0.running, $0.busy, $0.settings.asides) = (true, true, false)
+                $0.steer("no, the other window")
+            }
+        ),
     ] as [(String, @MainActor (Agent) -> Void)] {
         let (agent, silent) = speaker()
         silent.apple.answer("Long.", .sound(5))

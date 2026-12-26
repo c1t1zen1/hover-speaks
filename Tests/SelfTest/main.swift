@@ -130,7 +130,9 @@ await domainIndependentChecks()
 
 print(failures == 0 ? "✓ \(checks) checks passed" : "✗ \(failures) of \(checks) checks failed")
 if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil {
-    DispatchQueue.global().asyncAfter(deadline: .now() + 100) { print("PROBE takes too long"); exit(3) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 100) {
+        print("PROBE takes too long"); exit(3)
+    }
     await speechProbe()
 }
 exit(failures == 0 ? 0 : 1)

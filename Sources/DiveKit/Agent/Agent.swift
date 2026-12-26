@@ -305,7 +305,7 @@ import ImageIO
         set {
             executor.onSecretPaste = newValue.map { ask in
                 { [weak self] question in
-                    self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question)
+                    self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question, french: Phrases.french)
                     defer { self?.aloud.answered() }
                     return await ask(question)
                 }
@@ -438,6 +438,8 @@ import ImageIO
                     model: model, autoToggle: autoToggle,
                     review: { [weak self] description in
                         guard let self, self.isCurrent(gen), let review = self.reviewBackground else { return false }
+                        self.aloud.say(Phrases.shown("Review background action"), as: .question, french: Phrases.french)
+                        defer { self.aloud.answered() }
                         return await review(description)
                     }, status: { [weak self] caption in self?.emit(gen, .caption(caption)) })
                 self.emit(gen, ReplyPolicy(words).completion(answer))
@@ -994,6 +996,7 @@ import ImageIO
                 DispatchQueue.main.async {
                     guard let self, self.isCurrent(gen) else { return }
                     self.stop(why)
+                    self.aloud.say(why, as: .error)
                 }
             }
             try await voice.start()
@@ -1029,6 +1032,7 @@ import ImageIO
             defer { self.letSpeak() }
             if !self.pushToTalk, self.aloud.isEcho(text, ears?.spoken) {
                 self.log?.event("ownVoice", ["text": text])
+                self.abortSpeculation()
                 ears?.onSpeechDropped?()
                 return
             }
@@ -3300,7 +3304,7 @@ import ImageIO
                     if siteAnswers[site] == nil {
                         emit(gen, .caption("Asking you"))
                         let tookOver = executor.pause.acted(since: touchesSeen)
-                        aloud.say(Phrases.shown("Read this address?") + " " + site, as: .question)
+                        aloud.say(Phrases.shown("Read this address?") + " " + site, as: .question, french: Phrases.french)
                         defer { aloud.answered() }
                         siteAnswers[site] =
                             await reviewSite?("Hover wants to read this address. What it holds is sent to \(site):\n\n\(url.absoluteString.prefix(1500))")

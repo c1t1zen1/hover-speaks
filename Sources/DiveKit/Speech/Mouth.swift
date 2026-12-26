@@ -41,6 +41,7 @@ protocol SpeechOutput: AnyObject, Sendable {
     private var due: TimeInterval = 0
     private var changedAt: TimeInterval = 0
     private var endedAt = -TimeInterval.infinity
+    private var heldAt: TimeInterval?
 
     /// One try at a sentence.
     private struct Take {
@@ -80,7 +81,10 @@ protocol SpeechOutput: AnyObject, Sendable {
     func stop() { carryOut(line.stop()) }
 
     /// The user is talking: Hover does not begin to speak over them.
-    func hold(_ on: Bool) { carryOut(line.hold(on)) }
+    func hold(_ on: Bool) {
+        heldAt = on ? Self.now() : nil
+        carryOut(line.hold(on))
+    }
 
     func dropSteps() { carryOut(line.dropSteps()) }
 
@@ -208,6 +212,8 @@ protocol SpeechOutput: AnyObject, Sendable {
                 over(id)
             }
         }
+        // Nobody talks that long without a break.
+        if let heldAt, now - heldAt > 30 { hold(false) }
         // The rest of an answer that never came.
         if takes.isEmpty, line.speaking, now - changedAt > 10 { expects(more: false) }
     }
