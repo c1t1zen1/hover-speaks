@@ -2,7 +2,7 @@ import Foundation
 @testable import DiveKit
 
 /// A voice that makes the sound a test tells it to, without a Mac's voices.
-private final class TestVoice: SpeechEngine, @unchecked Sendable {
+final class TestVoice: SpeechEngine, @unchecked Sendable {
     enum Answer { case sound(Double), silence, error, nothing, breaksOff }
     private let lock = NSLock()
     private var script: [String: Answer] = [:]
@@ -41,7 +41,7 @@ private final class TestVoice: SpeechEngine, @unchecked Sendable {
 }
 
 /// A loudspeaker that only counts. Pieces are over after the time they last.
-private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
+final class TestSpeaker: SpeechOutput, @unchecked Sendable {
     private let lock = NSLock()
     private var pieces = 0, bytes = 0, flushes = 0, round = 0
     private var busyUntil = 0.0
@@ -71,31 +71,32 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
     }
 }
 
-// The mouth with voices and a loudspeaker that make no sound.
-@MainActor func mouthChecks() async {
-    @MainActor struct Bench {
-        let mouth: Mouth
-        let apple = TestVoice(), local = TestVoice(), speaker = TestSpeaker()
-        init(_ chosen: SpeechVoice.Engine = .apple, patience: Double = 0.3) {
-            let (apple, local) = (apple, local)
-            mouth = Mouth(
-                voices: .init(chosen: { chosen }, engine: { $0 == .apple ? apple : local }, voice: { _, _ in nil }, speed: { 1 }), loudspeaker: speaker,
-                echo: EchoGuard(always: { $0 == "stop" }, agrees: { $0 == "yes" }), patience: patience)
-        }
-        func silence(within seconds: Double = 3) async -> Bool {
-            let end = Date().addingTimeInterval(seconds)
-            while mouth.busy, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
-            return !mouth.busy
-        }
-        func sound(within seconds: Double = 3) async -> Bool {
-            let end = Date().addingTimeInterval(seconds)
-            while !mouth.speaking, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
-            return mouth.speaking
-        }
+/// A mouth with two voices and a loudspeaker that make no sound.
+@MainActor struct SilentMouth {
+    let mouth: Mouth
+    let apple = TestVoice(), local = TestVoice(), speaker = TestSpeaker()
+    init(_ chosen: SpeechVoice.Engine = .apple, patience: Double = 0.3) {
+        let (apple, local) = (apple, local)
+        mouth = Mouth(
+            voices: .init(chosen: { chosen }, engine: { $0 == .apple ? apple : local }, voice: { _, _ in nil }, speed: { 1 }), loudspeaker: speaker,
+            echo: EchoGuard(always: { $0 == "stop" }, agrees: { $0 == "yes" }), patience: patience)
     }
+    func silence(within seconds: Double = 3) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while mouth.busy, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return !mouth.busy
+    }
+    func sound(within seconds: Double = 3) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !mouth.speaking, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return mouth.speaking
+    }
+}
 
+// Sentences through the mouth: in order, once each, by the voice that makes a sound.
+@MainActor func mouthChecks() async {
     do {
-        let t = Bench()
+        let t = SilentMouth()
         var changes: [Bool] = [], kinds: Set<SpokenText.Kind> = []
         t.mouth.onSpeaking = { [mouth = t.mouth] on in
             changes.append(on)
@@ -112,7 +113,7 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(quiet.isFinite && t.mouth.echo.voice("two three", from: quiet - 0.3, until: quiet + 0.1) == .hover, "and its own words are known")
     }
     for (answer, name) in [(TestVoice.Answer.silence, "silence"), (.error, "an error"), (.nothing, "nothing at all")] {
-        let t = Bench()
+        let t = SilentMouth()
         var log: [String] = []
         t.mouth.onLog = { event, _ in log.append(event) }
         t.apple.answer("One.", answer)
@@ -127,14 +128,14 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(t.apple.sentences.last == "Four.", "the next reply tries the chosen voice again")
     }
     do {
-        let t = Bench(.local)
+        let t = SilentMouth(.local)
         t.local.answer("One.", .breaksOff)
         t.mouth.say(["One."], language: "en-US", as: .answer)
         let over = await t.silence()
         check(over && t.apple.sentences == ["One."] && t.speaker.flushed == 1, "a sentence that breaks off is cut, and said by the other voice")
     }
     do {
-        let t = Bench()
+        let t = SilentMouth()
         var changes: [Bool] = [], log: [String] = []
         t.mouth.onSpeaking = { changes.append($0) }
         t.mouth.onLog = { event, _ in log.append(event) }
@@ -145,7 +146,7 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(over && changes.isEmpty && t.speaker.played == 0 && log.last == "speechFailed", "no voice at all: silent, and logged: \(log)")
     }
     do {
-        let t = Bench()
+        let t = SilentMouth()
         t.apple.answer("Long.", .sound(5))
         t.apple.answer("Next.", .nothing)
         t.mouth.say(["Long.", "Next."], language: "en-US", as: .answer)
@@ -159,7 +160,7 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(over && t.apple.sentences.last == "New." && t.local.sentences.isEmpty, "then it speaks again, whatever the old sentences still call")
     }
     do {
-        let t = Bench()
+        let t = SilentMouth()
         t.mouth.hold(true)
         t.mouth.say(["One."], language: "en-US", as: .question)
         try? await Task.sleep(nanoseconds: 60_000_000)
@@ -169,7 +170,7 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         _ = await t.silence()
     }
     do {
-        let t = Bench(), beside = TestSpeaker()
+        let t = SilentMouth(), beside = TestSpeaker()
         t.mouth.besideMicrophone = beside
         t.mouth.say(["One."], language: "en-US", as: .answer)
         t.mouth.expects(more: true)
@@ -180,11 +181,11 @@ private final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         check(!t.mouth.busy, "until there is none")
     }
     do {
-        let t = Bench()
+        let t = SilentMouth()
         t.speaker.broken = true
         t.mouth.say(["One.", "Two."], language: "en-US", as: .answer)
         check(await t.silence(), "a loudspeaker that cannot play does not keep the microphone closed")
-        let deaf = Bench()
+        let deaf = SilentMouth()
         deaf.speaker.mute = true
         deaf.mouth.say(["One."], language: "en-US", as: .answer)
         check(await deaf.silence(within: 6), "nor one that never says it is done")

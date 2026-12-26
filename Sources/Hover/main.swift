@@ -137,6 +137,7 @@ import DiveKit
             await self?.confirm.review(question, title: "Paste a secret?", accept: "Paste") ?? false
         }
         // An action that needs the user's yes: the orb asks, and a ring stays where it will happen.
+        confirm.silences = { [weak self] event in self?.agent.silences(event) ?? false }
         agent.asks.onChange = { [weak self] question in
             guard let self else { return }
             guard let question else {
@@ -162,6 +163,7 @@ import DiveKit
             }
             if self.agent.running { self.agent.steer(text) } else { self.agent.start(text) }
         }
+        agent.speaksAloud = true
         prepare()  // open the connection to Holo now, not on the first request
         chooseServer()
         // Load the voice model now, so the first ⌃H hears at once.

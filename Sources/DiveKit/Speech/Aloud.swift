@@ -148,6 +148,7 @@ import AppKit
 
     /// The question once more. Not a second time: whatever answers it may be Hover's own voice.
     func askAgain() {
+        userTalks(false)
         guard let asked = question else { return }
         question = nil
         speak(asked.sentences, asked.kind, asked.language)
@@ -160,6 +161,12 @@ import AppKit
         writing = [:]
         question = nil
         mouth.stop()
+    }
+
+    /// The user's words were taken, and nothing waits for them any more.
+    func taken() {
+        stop()
+        userTalks(false)
     }
 
     /// The question was answered while it was read.
