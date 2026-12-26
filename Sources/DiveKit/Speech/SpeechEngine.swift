@@ -28,6 +28,17 @@ public protocol SpeechEngine: Sendable {
     /// sound to give. Cancelling the task that reads it stops the work. `voice` nil, or not one of this engine's: its best for `language`.
     /// `speed`: 1 is normal, 0.5…2.
     func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error>
+
+    /// Loads what a sentence in this language needs, ahead of it. True: it is ready.
+    @discardableResult func prepare(language: String, voice: String?) async -> Bool
+
+    /// Lets go of what it loaded: it is not needed any more.
+    func stop()
+}
+
+extension SpeechEngine {
+    public func prepare(language: String, voice: String?) async -> Bool { true }
+    public func stop() {}
 }
 
 public enum SpeechFailure: Error, Equatable, CustomStringConvertible {

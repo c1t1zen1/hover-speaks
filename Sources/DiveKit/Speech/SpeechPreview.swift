@@ -8,11 +8,11 @@ import Foundation
     /// Returns when the sentence is over, or was stopped. Throws `SpeechFailure` when this voice makes no sound: no other takes its place here.
     public static func play(_ voice: SpeechVoice, speed: Double) async throws {
         stop()
-        // A voice model can take a while to load: it gets time, and a second try.
+        // The user waits for it: a voice model gets the time it takes to load.
         let mouth = Mouth(
             voices: .init(chosen: { voice.engine }, engine: { _ in voice.engine.voices }, voice: { _, _ in voice.id }, speed: { speed }),
             loudspeaker: loudspeaker,
-            echo: EchoGuard(always: { _ in false }, agrees: { _ in false }), patience: 8)
+            echo: EchoGuard(always: { _ in false }, agrees: { _ in false }), patience: voice.engine == .local ? 30 : 6)
         var spoke = false, failure: String?
         mouth.onSpeaking = { spoke = spoke || $0 }
         mouth.onLog = { _, details in failure = details["error"] as? String ?? failure }
