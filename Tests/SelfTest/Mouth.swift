@@ -3,7 +3,7 @@ import Foundation
 
 /// A voice that makes the sound a test tells it to, without a Mac's voices.
 final class TestVoice: SpeechEngine, @unchecked Sendable {
-    enum Answer { case sound(Double), silence, error, nothing, breaksOff, slow(Double) }
+    enum Answer { case sound(Double), silence, error, nothing, breaksOff, hangs, slow(Double) }
     private let lock = NSLock()
     private var script: [String: Answer] = [:]
     private var asked: [String] = []
@@ -42,6 +42,7 @@ final class TestVoice: SpeechEngine, @unchecked Sendable {
                 stream.finish()
             case .error: stream.finish(throwing: SpeechFailure.engine("a self-test"))
             case .nothing: break
+            case .hangs: stream.yield(Data(repeating: 0x20, count: 9_600))
             case .slow(let seconds):
                 DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
                     stream.yield(Data(repeating: 0x20, count: 4_800))
@@ -222,6 +223,12 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         deaf.speaker.mute = true
         deaf.mouth.say(["One."], language: "en-US", as: .answer)
         check(await deaf.silence(within: 6), "nor one that never says it is done")
+        let stuck = SilentMouth()
+        stuck.speaker.mute = true
+        stuck.apple.answer("One.", .hangs)
+        stuck.local.answer("One.", .hangs)
+        stuck.mouth.say(["One."], language: "en-US", as: .answer)
+        check(await stuck.silence(within: 10), "nor both at once: a sentence that never ends, on one that says nothing")
     }
     // The model on this Mac has to load first.
     do {

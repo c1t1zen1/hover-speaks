@@ -262,8 +262,10 @@ protocol SpeechOutput: AnyObject, Sendable {
                 } else if now - take.newsAt > limit {
                     failed(id, "no sound after \(limit) s", loading: cold)
                 }
-            } else if take.complete, take.playing, now > take.due + 3 {
+            } else if take.playing, now > take.due + 3, take.complete || now - take.newsAt > 3 {
+                // The player stopped telling what was heard, perhaps in the middle of a sentence that never ended either.
                 onLog?("speechLost", ["engine": take.engine.rawValue])
+                take.work.cancel()
                 over(id)
             }
         }

@@ -224,6 +224,22 @@ private func serverChoiceChecks() async {
     let keyless = SimulatedServer.asked()
     check(keyless == ["127.0.0.1"], "without an H key there is no H: \(keyless)")
 
+    // The leave is taken back while a task runs: its client asks H no more, also when its server is known to be down.
+    for (port, asksFirst) in [(8084, false), (8085, true)] {
+        let task = client(port, fallback: true)
+        if asksFirst { _ = await ask(task); _ = SimulatedServer.asked() }
+        task.forbidFallback()
+        let said = await ask(task), asked = SimulatedServer.asked()
+        check(
+            task.fallbackForbidden && asked == ["127.0.0.1"] && said.hasPrefix("Your model server at 127.0.0.1:\(port) "),
+            "taken back, H is not asked: \(asked), \(said)")
+    }
+    let patient = ModelServer(base: URL(string: "http://127.0.0.1:8086/v1")!, timeout: 300)
+    check(
+        HoloClient(apiKey: "hk-test", server: patient).session.configuration.timeoutIntervalForRequest == 300
+            && HoloClient(apiKey: "hk-test", server: ModelServer()).session.configuration.timeoutIntervalForRequest == 60,
+        "a slow server of the user's own gets its time")
+
     // No probabilities: the word is asked for, once found out, and it can hold back but not approve.
     Preferences.serverFacts = [:]
     let words = client(8083, fallback: false)
