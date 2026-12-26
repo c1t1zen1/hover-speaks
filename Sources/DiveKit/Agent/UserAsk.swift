@@ -24,6 +24,8 @@ import Foundation
     }
 
     public private(set) var question: Question?
+    /// When it was shown: a yes that began before is for something else.
+    private(set) var askedAt: TimeInterval = 0
     /// Shows the question, then takes it away (nil).
     public var onChange: ((Question?) -> Void)?
     /// Answers in place of the user. Only for the self-tests and the benches: the app never sets it.
@@ -39,6 +41,7 @@ import Foundation
                 guard !Task.isCancelled else { c.resume(returning: .no); return }
                 continuation = c
                 self.question = question
+                askedAt = ProcessInfo.processInfo.systemUptime
                 onChange?(question)
             }
         } onCancel: {

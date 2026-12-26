@@ -23,7 +23,11 @@ public struct LeftAlone: Equatable, Sendable {
 
 /// The words Hover last left alone, and what the user says about them: "yes" when it asks, or the same words again.
 @MainActor public struct Doubt {
-    enum Answer: Equatable { case take(String), leave }
+    enum Answer: Equatable {
+        case take(String), leave
+        /// A yes that began before Hover had finished asking: it asks again.
+        case early
+    }
 
     /// Under this probability, the words were for someone else, and a question would only disturb. Measured with
     /// `HoverBench --addressed`.
@@ -58,12 +62,13 @@ public struct LeftAlone: Equatable, Sendable {
         return left
     }
 
-    /// What words begun at `time` say about the ones left alone. Nil: nothing, they are words of their own.
-    mutating func answer(_ words: String, at time: TimeInterval) -> Answer? {
+    /// What words begun at `time` say about the ones left alone. `early`: Hover was still asking. Nil: nothing, they are words of their own.
+    mutating func answer(_ words: String, at time: TimeInterval, early: Bool = false) -> Answer? {
         guard let left else { return nil }
         if left.again, repeats(words, at: time) { return .take(left.words) }
         guard open else { return nil }
         if time >= at, time - at < Self.answerWindow, let yes = Self.reads(words, to: Phrases.leftAlone(left)) {
+            if yes, early { return .early }
             settled()
             return yes ? .take(left.words) : .leave
         }

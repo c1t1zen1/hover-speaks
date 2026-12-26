@@ -38,7 +38,7 @@ import ImageIO
         /// Used while `model` is rate limited (each model has its own requests-per-minute budget).
         public var fallbackModel = Preferences.fallbackModel
         public var maxSteps = 60
-        /// Speak answers aloud (the microphone is muted while it talks). Off: captions only.
+        /// Speak aloud, as much as `Preferences.talk` says. Off: captions only. See also `speaksAloud`.
         public var voiceReplies = Preferences.voiceReplies
         /// Max wait for the screen to settle after desktop actions.
         public var settle: Double = Preferences.settle
@@ -128,6 +128,7 @@ import ImageIO
         default: break
         }
         onPhase?(Phrases.shown(phase, for: currentRequest))
+        aloud.tell(phase)
     }
     /// What the user was told when the last request ended: their next words can be a yes to it.
     var wait = OrderWait()
@@ -228,8 +229,10 @@ import ImageIO
         self.executor = executor
         executor.onStatus = { [weak self] s in self?.noteAction(s) }
         executor.onSay = { [weak self] s in self?.onPhase?(.said(s)) }
-        executor.onConfirm = { [guardrail] text, point in
-            await guardrail.asks.ask(.init(text: text, detail: "", point: point, french: false, effect: nil)) == .yes
+        executor.onConfirm = { [weak self, guardrail] text, point in
+            self?.aloud.say(text, as: .question)
+            defer { self?.aloud.answered() }
+            return await guardrail.asks.ask(.init(text: text, detail: "", point: point, french: false, effect: nil)) == .yes
         }
         executor.looksSame = { [weak self] seen, x, y in
             guard let s = self?.screen, s.running, s.displayID == seen.displayID, let now = s.frame() else { return nil }
@@ -329,7 +332,17 @@ import ImageIO
     /// Asks before a paste that may hold a password or a key: true only for an explicit yes.
     public var onSecretPaste: ((String) async -> Bool)? {
         get { executor.onSecretPaste }
-        set { executor.onSecretPaste = newValue }
+        set {
+            guard let ask = newValue else {
+                executor.onSecretPaste = nil
+                return
+            }
+            executor.onSecretPaste = { [weak self] question in
+                self?.aloud.say(Phrases.shown("Paste a secret?"), as: .question, french: Phrases.french)
+                defer { self?.aloud.answered() }
+                return await ask(question)
+            }
+        }
     }
     /// Drawings shown to the user only.
     public var onInk: ((InkEvent) -> Void)? {
@@ -457,6 +470,8 @@ import ImageIO
                     model: model, autoToggle: autoToggle,
                     review: { [weak self] description in
                         guard let self, self.isCurrent(gen), let review = self.reviewBackground else { return false }
+                        self.aloud.say(Phrases.shown("Review background action"), as: .question, french: Phrases.french)
+                        defer { self.aloud.answered() }
                         return await review(description)
                     }, status: { [weak self] caption in self?.emit(gen, .caption(caption)) })
                 self.emit(gen, ReplyPolicy(words).completion(answer))
@@ -503,6 +518,7 @@ import ImageIO
     /// The next request starts from nothing: no earlier request, answer, screenshot or open question goes with it. What is
     /// under way stops. The microphone stays on. `asked`: the user's words, for the language of the reply.
     public func forgetConversation(asked: String? = nil) {
+        aloud.stop()
         if voiceActive {
             sorting.drop()
             abortSpeculation()
@@ -521,9 +537,6 @@ import ImageIO
         emit(generation, .finished(reply))
         wait = OrderWait(); openRequests = []
         guard voiceActive else { return }
-        if settings.voiceReplies {
-            mouth.say(reply, locale: SpokenLanguage.voice(for: reply, english: ears?.locale ?? Ears.preferredLocale()))
-        }
         emit(generation, .listening)
     }
 
@@ -563,6 +576,7 @@ import ImageIO
     public func holdToTalk(_ down: Bool) {
         if down {
             pushToTalk = true
+            aloud.userTalks(true)
             if voiceActive {
                 ears?.holdBegin()
             } else {
@@ -577,13 +591,14 @@ import ImageIO
             // The release's words arrive a moment later (`FinalWords`): keep them free of the wake word.
             Task { @MainActor [weak self] in
                 repeat { try? await Task.sleep(nanoseconds: 1_500_000_000) } while self?.ears?.awaitsHold == true && self?.ears?.isHolding == false
-                if self?.ears?.isHolding != true { self?.pushToTalk = false }
+                if self?.ears?.isHolding != true { self?.pushToTalk = false; self?.aloud.userTalks(false) }
             }
         }
     }
 
     /// A short tap, not a hold: drop what was captured.
     public func cancelHold() {
+        aloud.userTalks(false)
         ears?.cancelHold()
         pushToTalk = false
     }
@@ -630,6 +645,7 @@ import ImageIO
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
+        aloud.taken()
         if !noAnswer, answersQuestion(text, otherwise: { [weak self] in self?.steer(text, saidAt: saidAt, noAnswer: true) }) { return }
         if gate != nil { abortSpeculation() }
         guard running, busy else {
@@ -703,6 +719,7 @@ import ImageIO
     }
 
     private func apply(_ kind: Interjection.Kind, to text: String) {
+        aloud.userTalks(false)
         switch kind {
         case .none, .unsure, .unchecked:
             log?.event("ignored", ["text": text])
@@ -774,7 +791,9 @@ import ImageIO
                     {
                         guard self.isCurrent(gen), !Task.isCancelled else { return }
                         switch event {
-                        case .answerPreview(let prefix): self.onAside?(.partial(prefix))
+                        case .answerPreview(let prefix):
+                            self.onAside?(.partial(prefix))
+                            self.aloud.write(prefix, as: .aside)
                         case .toolCall(let c): if call == nil { call = c }
                         case .content(let t): content += t
                         case .done(_, let u): usage = u
@@ -796,15 +815,14 @@ import ImageIO
             guard let answer else {
                 self.log?.event("asideFailed", metrics: .init(ms: self.ms(since: started)))
                 self.onAside?(.failed)
+                self.aloud.drop(.aside)
                 return
             }
             self.log?.event(
                 "asideAnswered", metrics: .init(ms: self.ms(since: started), prompt: usage?.prompt ?? 0, cached: usage?.cached ?? 0),
                 debug: ["summary": answer])
             self.answeredAside(answer, to: question)
-            if self.settings.voiceReplies {
-                self.mouth.say(answer, locale: SpokenLanguage.voice(for: answer, english: self.ears?.locale ?? Ears.preferredLocale()))
-            }
+            self.aloud.finish(answer, as: .aside)
             if self.taskEpoch == epoch, self.busy {
                 self.asides.append((question: question, answer: answer))
             } else if !self.busy, self.gate == nil, self.voiceActive {
@@ -875,6 +893,8 @@ import ImageIO
         endBackgroundTurn()
         backgroundActive = false
         backgroundRequest = nil
+        aloud.taken()
+        aloud.onSpeaking = nil
         guard task != nil else { return }
         if busy { endedAt = nil }
         log?.event("stop", ["reason": reason ?? "restart"])
@@ -887,7 +907,6 @@ import ImageIO
         ears?.stop(); ears = nil
         voice?.stop(); voice = nil
         screen?.stop(); screen = nil
-        mouth.stop()
         endMonitoring()
         executor.holdForVoice(false)
         executor.input.releaseAll()
@@ -994,7 +1013,13 @@ import ImageIO
         + "Check the connection of the service in the Vault."
     private var ears: Ears?
     private var voice: VoiceIO?
-    private let mouth = Mouth()
+    /// What Hover says aloud.
+    private(set) lazy var aloud = Aloud(for: self)
+    var mouth: Mouth { aloud.mouth }
+    /// The regional voice that reads English.
+    var englishVoice: Locale { ears?.locale ?? Ears.preferredLocale() }
+    /// The microphone is on, and closes while Hover speaks.
+    var speechDeafens: Bool { voice.map { !$0.listensWhileSpeaking } ?? false }
     public internal(set) var busy = false {
         didSet { if !busy, modelPending { takeUpModel() } }
     }
@@ -1038,6 +1063,7 @@ import ImageIO
                 DispatchQueue.main.async {
                     guard let self, self.isCurrent(gen) else { return }
                     self.stop(why)
+                    self.aloud.say(why, as: .error)
                 }
             }
             try await voice.start()
@@ -1065,11 +1091,18 @@ import ImageIO
             if !self.busy || self.gate?.open == nil && self.gate != nil { self.onPhase?(.heard(text)) }
         }
         ears.onStable = { [weak self] text in
-            guard let self, self.isCurrent(gen), self.settings.speculate else { return }
+            guard let self, self.isCurrent(gen), self.settings.speculate, !self.mouth.speaking else { return }
             self.speculate(Self.continued(text, after: self.reopened), gen: gen)
         }
         ears.onTurn = { [weak self, weak ears] text in
             guard let self, self.isCurrent(gen) else { return }
+            defer { self.letSpeak() }
+            if !self.pushToTalk, self.aloud.isEcho(text, ears?.spoken) {
+                self.log?.event("ownVoice", ["text": text])
+                self.abortSpeculation()
+                ears?.onSpeechDropped?()
+                return
+            }
             // The user went on while these words were transcribed: they open the next turn.
             if ears?.isSpeaking == true, !self.pushToTalk, !LocalIntent.isStop(text) {
                 self.reopened = Self.continued(text, after: self.reopened)
@@ -1081,7 +1114,7 @@ import ImageIO
             self.executor.holdForVoice(false)
             let text = Self.continued(text, after: self.reopened)
             self.reopened = nil
-            self.turn(text, gen: gen)
+            self.turn(text, gen: gen, saidAt: ears?.spoken?.lowerBound)
         }
         // Barge-in: the moment the user speaks, the agent's next action waits for their words;
         // noise or a far voice releases it.
@@ -1089,6 +1122,7 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             self.onUserSpeech?(true)
             if self.speechFrom == nil { self.speechFrom = ProcessInfo.processInfo.systemUptime }
+            self.aloud.userTalks(true)
             self.speechRevision &+= 1
             if let held = self.gate, held.awaitingDecision {
                 // The user goes on before the turn acted: it was not over.
@@ -1103,6 +1137,7 @@ import ImageIO
         ears.onSpeechDropped = { [weak self] in
             guard let self, self.isCurrent(gen) else { return }
             self.onUserSpeech?(false)
+            self.aloud.userTalks(false)
             if self.executor.heldForVoice { self.log?.event("bargeIn", ["what": "dropped"]) }
             self.executor.holdForVoice(false)
             // Not speech after all (a cough, a click): the turn that was taken back stands as it was.
@@ -1113,7 +1148,10 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             self.speechFrom = nil
             self.log?.event("speechUnanswered", [:])
-            if !self.busy { self.onPhase?(.failed(FinalWords.knows(SpokenLanguage.chosen) ? Self.speechUnanswered : Self.languageUnanswered)) }
+            guard !self.busy else { return }
+            let why = FinalWords.knows(SpokenLanguage.chosen) ? Self.speechUnanswered : Self.languageUnanswered
+            self.onPhase?(.failed(why))
+            self.aloud.say(Phrases.shown(why), as: .error)
         }
         ears.onAskedAgain = { [weak self] ms, answered in
             guard let self, self.isCurrent(gen) else { return }
@@ -1123,14 +1161,26 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             self.log?.event("smartTurn", metrics: .init(finished: Double(probability)))
         }
-        mouth.onSpeaking = { [weak self, weak voice, weak ears] speaking in
-            voice?.setMuted(speaking)
-            guard !speaking else { return }
-            ears?.reset()
-            // The words heard before the reply are forgotten: the answer begins now.
-            self?.speechFrom = nil
-            self?.wait.readAloud(at: ProcessInfo.processInfo.systemUptime)
-            self?.followUp.ended(at: ProcessInfo.processInfo.systemUptime)
+        mouth.besideMicrophone = voice
+        aloud.onSpeaking = { [weak self, weak voice, weak ears] speaking in
+            guard let self, let voice else { return }
+            guard !speaking else {
+                // The user can talk over Hover only where it does not hear itself.
+                voice.listensWhileSpeaking = Preferences.bargeIn && voice.echoCancellationActive && EchoTest.passedHere
+                voice.setMuted(!voice.listensWhileSpeaking)
+                return
+            }
+            let closed = voice.muted, now = ProcessInfo.processInfo.systemUptime
+            voice.setMuted(false)
+            // The words heard before the reply are forgotten: the answer begins now. Unless the user is talking, which is why Hover stopped.
+            if closed, !self.aloud.hearsUser || self.pushToTalk {
+                ears?.forget()
+                self.speechFrom = nil
+            }
+            let said = self.mouth.said
+            // "Talking to me?" or a word on a step keeps no old question open, and is no exchange that the next words go on with.
+            if said.contains(.answer) { self.wait.readAloud(at: now) }
+            if !said.isDisjoint(with: [.answer, .aside]) { self.followUp.ended(at: now) }
         }
         await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
         guard isCurrent(gen), !Task.isCancelled else { return }
@@ -1172,15 +1222,18 @@ import ImageIO
     }
 
     /// End of the user's turn.
-    private func turn(_ spoken: String, gen: Int, noAnswer: Bool = false) {
+    func turn(_ spoken: String, gen: Int, noAnswer: Bool = false, saidAt: TimeInterval? = nil) {
         var text = spoken
         let now = ProcessInfo.processInfo.systemUptime
-        let from = speechFrom ?? now
+        let from = min(speechFrom ?? now, saidAt ?? now)
+        // Hover was still speaking: a yes in these words is not one to what it asks.
+        let early = !pushToTalk && from < mouth.quietSince
         speechFrom = nil
         speculations = 0
         speechRevision &+= 1
         log?.event("heard", ["text": text])
         if LocalIntent.isStop(text) {
+            aloud.taken()
             sorting.drop()
             abortSpeculation()
             if busy { cancelRequest("Stopped"); emit(gen, .listening) }
@@ -1195,8 +1248,16 @@ import ImageIO
             }
             text = addressed
         }
-        if !vouched, asks.question == nil, wait.order(at: from) == nil, let answer = doubt.answer(text, at: from) {
+        if early, asks.question == nil, wait.order(at: from) != nil, OrderGate.approves(text) {
+            log?.event("tooEarly", ["text": text])
+            abortSpeculation()
+            return aloud.askAgain()
+        }
+        if !vouched, asks.question == nil, wait.order(at: from) == nil, let answer = doubt.answer(text, at: from, early: early) {
             switch answer {
+            case .early:
+                abortSpeculation()
+                aloud.askAgain()
             case .take(let words): takeAnyway(words)
             case .leave: abortSpeculation()
             }
@@ -1210,7 +1271,7 @@ import ImageIO
         }
         if !noAnswer,
             answersQuestion(
-                text,
+                text, early: early || from < asks.askedAt,
                 otherwise: { [weak self] in
                     self?.speechFrom = from
                     self?.turn(spoken, gen: gen, noAnswer: true)
@@ -1306,6 +1367,7 @@ import ImageIO
                 return
             }
             self.takenWords = text
+            self.aloud.taken()
             self.emit(gen, .thinking)
             let wait = settled - ProcessInfo.processInfo.systemUptime
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
@@ -1325,6 +1387,18 @@ import ImageIO
         let left = doubt.leave(text, reason, at: now, pending: asks.question != nil || wait.order(at: now) != nil)
         log?.event("leftAlone", ["text": text, "reason": left.reason.rawValue, "asks": left.asks])
         onAside?(.leftAlone(left))
+        aloud.userTalks(false)
+        if left.asks { aloud.say(Phrases.notice(left).text, as: .question) }
+    }
+
+    /// The user's turn is over. Unless it silenced Hover, what waited for it is said now: these words were for someone else.
+    private func letSpeak() {
+        let revision = speechRevision
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, self.speechRevision == revision, self.ears?.isSpeaking != true, self.ears?.isHolding != true else { return }
+            self.aloud.userTalks(false)
+        }
     }
 
     /// The user says that words left alone were for Hover after all.
@@ -1400,6 +1474,7 @@ import ImageIO
     private func instant(_ command: InstantCommand.Match, text: String, gen: Int) {
         lastInstant = command
         executor.undo.newRequest()
+        aloud.taken()
         inputRevision &+= 1
         lastInstantAt = ProcessInfo.processInfo.systemUptime
         if !busy { takenWords = text }
@@ -1468,11 +1543,13 @@ import ImageIO
 
     /// Stops the task alone: with the microphone on, Hover goes on listening, as when the user says "stop".
     public func stopTask(_ reason: String) {
+        aloud.stop()
         guard hasTask else { return }  // it ended just before the click
         if voiceActive { stopRequest(reason) } else { stop(reason) }
     }
 
     private func stopRequest(_ why: String) {
+        aloud.taken()
         speechFrom = nil
         // A later noise/drop callback must not restore a cancelled request.
         reopened = nil
@@ -1489,6 +1566,7 @@ import ImageIO
     private func cancelRequest(_ why: String) {
         log?.event("cancel", ["reason": why])
         costFrom = nil
+        aloud.stop()
         wait = OrderWait(); openRequests = []
         endedAt = nil
         taskMessage = nil
@@ -1507,6 +1585,7 @@ import ImageIO
         let gen = generation
         busy = true
         if gate == nil {
+            aloud.taken()
             requestText = text
             takenWords = nil
         }
@@ -1535,12 +1614,7 @@ import ImageIO
             switch outcome {
             case .answered(let a):
                 let completion = self.replyPolicy.completion(a)
-                if case .finished(let text) = completion {
-                    self.emit(gen, .said(text))
-                    if self.settings.voiceReplies {
-                        self.mouth.say(text, locale: SpokenLanguage.voice(for: text, english: self.ears?.locale ?? Ears.preferredLocale()))
-                    }
-                }
+                if case .finished(let text) = completion { self.emit(gen, .said(text)) }
                 self.emit(gen, completion)
                 self.emit(gen, .listening)
             case .failed(let m):
@@ -2029,6 +2103,7 @@ import ImageIO
                         {
                             slow?.cancel()
                             onAnswerPreview?(prefix)
+                            aloud.write(prefix)
                         }
                     case .toolCall(let call):
                         slow?.cancel()
@@ -2367,9 +2442,8 @@ import ImageIO
         run.checksAsked += 1
         guard run.checksAsked <= 12 else { return .failed(HumanCheck.tooMany) }
         emit(gen, .asks(ask.text))
-        if settings.voiceReplies {
-            mouth.say(ask.text, locale: ask.french ? Locale(identifier: "fr-FR") : Ears.englishLocale(ears?.locale ?? Ears.preferredLocale()))
-        }
+        speak(ask)
+        defer { aloud.answered() }
         var lines = HumanCheck.joined(await screenText(frame.jpeg).whole()).map(\.text)
         var watch = HumanCheck.Watch(lines), acts = executor.userActs
         defer { executor.userInterrupted = false }
@@ -2434,7 +2508,7 @@ import ImageIO
         log?.event("handedOver", metrics: .init(step: run.step), debug: ["place": place.name ?? ""])
         emit(gen, .asks(ask.text))
         speak(ask)
-        defer { executor.userInterrupted = false }
+        defer { aloud.answered(); executor.userInterrupted = false }
         var away = 0
         // A site stays open behind another app: only another page in its window is leaving.
         while away < 2 {
@@ -2457,18 +2531,25 @@ import ImageIO
         return Task.isCancelled || !isCurrent(gen) ? .aborted : nil
     }
 
-    private func speak(_ words: (text: String, french: Bool)) {
-        guard settings.voiceReplies else { return }
-        mouth.say(words.text, locale: words.french ? Locale(identifier: "fr-FR") : Ears.englishLocale(ears?.locale ?? Ears.preferredLocale()))
-    }
+    private func speak(_ words: (text: String, french: Bool)) { aloud.say(words.text, as: .question, french: words.french) }
 
     // MARK: the user's yes before an effect
 
     /// Words said or typed while the question that holds an action is shown. Plain words answer at once; Holo reads the others. Who speaks is
-    /// not checked. `otherwise`: they were no answer.
-    private func answersQuestion(_ text: String, otherwise: @escaping @MainActor () -> Void) -> Bool {
+    /// not checked. `early`: they began before the question was over, so a yes is none, and Hover asks once more. `otherwise`: they were no answer.
+    private func answersQuestion(_ text: String, early: Bool = false, otherwise: @escaping @MainActor () -> Void) -> Bool {
         guard let question = asks.question else { return false }
+        func tooEarly() {
+            log?.event("tooEarly", ["text": text])
+            executor.holdForVoice(false)
+            aloud.askAgain()
+        }
         if let yes = UserAsk.reads(text, to: question.effect, question: question.text) {
+            if yes, early {
+                tooEarly()
+                return true
+            }
+            aloud.taken()
             log?.event("guardrailWords", ["text": text])
             executor.holdForVoice(false)
             asks.answer(yes)
@@ -2488,6 +2569,8 @@ import ImageIO
                 otherwise()
                 return
             }
+            if yes, early { return tooEarly() }
+            self.aloud.taken()
             self.executor.holdForVoice(false)
             self.asks.answer(yes)
         }
@@ -2519,6 +2602,7 @@ import ImageIO
             action = await reads(call.name, click.lines, args: call.args, witness: click.witness, frame: frame)
         }
         let outcome = await guardrail.weigh(action, scene(run.request, frame: frame, gen: run.gen, client: c.client, step: run.step))
+        if outcome != .go { aloud.answered() }
         guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
         switch outcome {
         case .go: return nil
@@ -2555,6 +2639,7 @@ import ImageIO
         let seen = frame.jpeg.isEmpty ? await capture(gen) ?? frame : frame
         let action = await reads("script", lines, args: [:], witness: nil, frame: seen)
         let outcome = await guardrail.weigh(action, scene(request, frame: seen, gen: gen, client: client, step: 0))
+        if outcome != .go { aloud.answered() }
         guard !Task.isCancelled, isCurrent(gen) else { return ActionGate.declined }
         switch outcome {
         case .go: return nil
@@ -3329,6 +3414,8 @@ import ImageIO
                     if siteAnswers[site] == nil {
                         emit(gen, .caption("Asking you"))
                         let tookOver = executor.pause.acted(since: touchesSeen)
+                        aloud.say(Phrases.shown("Read this address?") + " " + site, as: .question, french: Phrases.french)
+                        defer { aloud.answered() }
                         siteAnswers[site] =
                             await reviewSite?("Hover wants to read this address. What it holds is sent to \(site):\n\n\(url.absoluteString.prefix(1500))")
                             ?? false
@@ -5528,6 +5615,7 @@ import ImageIO
         guard busy, gate == nil || gate?.open == true, executor.background == nil, !backgroundActive, backgroundTurn == nil,
             type != .flagsChanged || executor.pause.paused
         else { return }
+        mouth.dropSteps()
         executor.takeOver(moving: type == .mouseMoved)
     }
 
@@ -5626,27 +5714,6 @@ public enum LocalIntent {
     public static func isStop(_ text: String, soFar: Bool = false) -> Bool {
         let words = Agent.normalize(text)
         return soFar ? SpokenLanguage.isStopSoFar(words) : SpokenLanguage.isStop(words)
-    }
-}
-
-/// Spoken replies (AVSpeechSynthesizer), off unless `voiceReplies` is on.
-@MainActor final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
-    private let synth = AVSpeechSynthesizer()
-    var onSpeaking: ((Bool) -> Void)?
-    override init() { super.init(); synth.delegate = self }
-    func say(_ text: String, locale: Locale?) {
-        let u = AVSpeechUtterance(string: text)
-        if let id = locale?.identifier.replacingOccurrences(of: "_", with: "-") { u.voice = AVSpeechSynthesisVoice(language: id) }
-        u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.1
-        onSpeaking?(true)
-        synth.speak(u)
-    }
-    func stop() { synth.stopSpeaking(at: .immediate) }
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in self.onSpeaking?(false) }
-    }
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        Task { @MainActor in self.onSpeaking?(false) }
     }
 }
 
