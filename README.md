@@ -4,8 +4,8 @@
 
 <h1 align="center">Hover Speaks</h1>
 
-<p align="center">Control your Mac by voice or text, and hear it answer.<br>
-It uses Local models to answer questions about your screen, click and type.</p>
+<p align="center">Control your Mac by voice or text, with Local models, and hear it answer.<br>
+It answers questions about your screen, clicks and types.</p>
 
 <p align="center">
   <a href="#build-and-run-it-on-your-mac">Build and run</a> ·
@@ -131,9 +131,10 @@ Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keep
 <details>
 <summary>Models and advanced settings</summary>
 
-Hover runs on Holo 4, H's model for operating a computer, through the H Models API. There is nothing to choose: when the model
-is busy or slow to answer, Hover switches to another version of Holo 4 by itself.
-See [models and endpoints](docs/models.md) for the exact models or to use your own server.
+Hover runs on Local models: choose a server on this Mac or your network in **Settings → Model**. The model must read pictures and
+call tools; **Test** checks that it clicks in the right place. Until you choose one, Hover uses Holo 4, H's model for operating a
+computer, through the H Models API, and switches to another version of Holo 4 by itself when the model is busy or slow to answer.
+See [models and endpoints](docs/models.md) to set up your own server, or for the exact H models.
 
 ## Configuration
 
