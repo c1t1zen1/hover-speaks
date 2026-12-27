@@ -394,8 +394,11 @@ import ImageIO
             - For ongoing work, continue until the requested stopping condition, an obstacle or a user interruption. \
             Use press_keys for a known sequence. Wait for a new observation whenever the next step depends on the outcome.
             - Leave the user's setup as it is: never move, resize, minimize, close or rearrange their windows, tabs, apps or \
-            displays, and never change settings, unless they ask. A target on another display: call look_at_display. A target \
-            cut off by the screen edge: scroll, or use what is visible.
+            displays, and never change settings, unless they ask. A target on another display: call look_at_display. A target that \
+            is not on the display you see: look at each of the others before you say it is missing, and never click something else instead. \
+            A target cut off by the screen edge: scroll, or use what is visible.
+            - A click that just missed: find the target again on the new screenshot and click its middle. Never work out the new point from the last \
+            one and a distance in pixels.
             - Before reporting success, verify the actual outcome against the user's full request. \
             Check that you covered the requested scope. If evidence is incomplete, state the limits of what you saw. \
             Use answer to report the result concisely. \(ReplyPolicy.languageInstruction)
@@ -430,7 +433,7 @@ import ImageIO
             onPhase?(.failed("Background tasks need Accessibility, and an H account or your own model server."))
             return
         }
-        stop(nil)
+        nextRequest()
         let gen = generation
         lastTask = nil
         endedAt = nil
@@ -557,8 +560,8 @@ import ImageIO
         emit(generation, .listening)
     }
 
-    private func begin(_ body: @escaping @MainActor (Int) async -> Void) {
-        stop(nil)
+    private func begin(spoken: Bool = false, _ body: @escaping @MainActor (Int) async -> Void) {
+        if spoken { stop(nil) } else { nextRequest() }
         executor.reset()
         taskEpoch &+= 1
         let gen = generation
@@ -585,7 +588,7 @@ import ImageIO
     public func startVoice() {
         lastWasVoice = true
         let continuing = followsUp()
-        begin { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
+        begin(spoken: true) { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
     }
 
     /// Push to talk: Hover hears only while the shortcut is held; releasing it ends the turn.
@@ -904,14 +907,19 @@ import ImageIO
         if !on { mouth.stop() }
     }
 
-    public func stop(_ reason: String?) {
+    public func stop(_ reason: String?) { stop(reason, tellsEnd: false) }
+
+    /// A new request that was typed, or came from a link: it ends what is under way, and how the last one ended is still said.
+    func nextRequest() { stop(nil, tellsEnd: !busy) }
+
+    private func stop(_ reason: String?, tellsEnd: Bool) {
         if reason != nil { wait = OrderWait(); openRequests = [] }
         generation += 1
         costFrom = nil
         endBackgroundTurn()
         backgroundActive = false
         backgroundRequest = nil
-        aloud.taken()
+        if tellsEnd { aloud.handOver() } else { aloud.taken() }
         aloud.staysReady(false)
         aloud.onSpeaking = nil
         guard task != nil else { return }
@@ -1833,6 +1841,10 @@ import ImageIO
         var conditionHolds: OutcomeVerifier.ConditionHolds
         /// Something was clicked, typed or pressed: a report can claim a change.
         var changed = false
+        /// The displays Holo has seen, and what it was told once: that others are left, that it clicked nothing, that its target is on another
+        /// display, that a closer look did not show it.
+        var seenDisplays: Set<CGDirectDisplayID> = []
+        var toldOfDisplays = false, toldOfNoClick = false, sentElsewhere = false, toldAbsent = false
         /// An action was refused, held, skipped or failed.
         var stopped = false
         var resultRefused = false
@@ -1961,6 +1973,7 @@ import ImageIO
 
         guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
         corrections = []
+        pointerParked = false
         found = nil
         guardrail.begin()
         madeTools = settings.makesTools ? ToolBox.tools : []
@@ -2068,6 +2081,7 @@ import ImageIO
             let revisionAtLook = inputRevision
             messages = observing(frame, context: ([stepContext(frame)] + notes).joined(separator: "\n"))
             log?.frame(run.step, frame.jpeg)
+            run.seenDisplays.insert(frame.displayID)
 
             lastActivity = ProcessInfo.processInfo.systemUptime
             var options = run.thinking.options(model: activeModel)
@@ -3669,12 +3683,34 @@ import ImageIO
     /// Much the same request as one that took actions earlier in the conversation, answered before any action: Holo repeats
     /// what it said then, and the screen is no longer the one it left. It is told once; if it answers again, that is the answer.
     private func answeredFromMemory(_ claim: String, _ run: inout TaskRun) -> String? {
-        guard run.asksAgain, run.firstAction, !ReplyPolicy.asksBack(claim) else { return nil }
+        guard !ReplyPolicy.asksBack(claim) else { return nil }
+        if !run.toldOfNoClick, run.firstAction, !run.changed, ClaimCheck.saysClicked(claim), !ClaimCheck.asksAboutThePast(run.request) {
+            run.toldOfNoClick = true
+            log?.event("claimedClick", metrics: .init(step: run.step))
+            return ClaimCheck.notClicked
+        }
+        if !run.toldOfDisplays, executor.background == nil, ClaimCheck.saysMissing(claim) {
+            let left = displaysLeft(run.seenDisplays)
+            if !left.isEmpty {
+                run.toldOfDisplays = true
+                log?.event("displaysLeft", metrics: .init(step: run.step))
+                return ClaimCheck.otherDisplays(left)
+            }
+        }
+        guard run.asksAgain, run.firstAction else { return nil }
         run.asksAgain = false
         log?.event("answeredFromMemory", metrics: .init(step: run.step))
         return "The user asks for this again, and you have done nothing for it since. Your earlier answer does not count: "
             + "the screen may have changed. If it takes actions, do them again now. If it is only a question, "
             + "answer from what the current screen shows."
+    }
+
+    /// The displays with open windows that Holo has not seen in this task.
+    private func displaysLeft(_ seen: Set<CGDirectDisplayID>) -> [String] {
+        let all = Displays.all()
+        guard all.count > 1 else { return [] }
+        let apps = Displays.appsByDisplay(among: all)
+        return all.enumerated().filter { !seen.contains($0.element.id) && apps[$0.element.id]?.isEmpty == false }.map { "display \($0.offset + 1)" }
     }
 
     /// Whether most of the words of `request` were already asked in this conversation, and Hover acted for them. Two questions
@@ -3902,24 +3938,50 @@ import ImageIO
             let label = call.args["element"] as? String ?? ""
             let pid = executor.background?.pid
             let correct = settings.accessibility && click.target != nil
-            let native = await Task.detached(priority: .userInitiated) { [frame] in
+            var native = await Task.detached(priority: .userInitiated) { [frame] in
                 NativeClick.prepare(at: xy, label: label, frame: frame, pid: pid, correct: correct)
             }.value
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
+            if correct, pid == nil, !native.blocked, !native.names(label) {
+                if let held = await onAnotherDisplay(label, frame: frame, &run) {
+                    guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
+                    turn.outputs.append(held)
+                    turn.failed = true
+                    return .next
+                }
+                let missed = run.pointers.actions.last.flatMap { last in PointerAction(name: call.name, args: call.args)?.retries(last) } == true
+                if !checkCondition, CloseLook.isWanted(known: native.witness != nil, element: label, missed: missed) {
+                    let before = missed ? run.beforeAction : nil
+                    switch await closeLook(at: xy, label: label, frame: frame, before: before, client: c.client, step: step) {
+                    case .at(let p)?:
+                        let closer = await Task.detached(priority: .userInitiated) { [frame] in
+                            NativeClick.prepare(at: p, label: label, frame: frame, pid: pid, correct: correct)
+                        }.value
+                        if !closer.blocked, let place = closer.correction ?? frame.place(p) { native = closer.going(to: place) }
+                    case .absent? where !run.toldAbsent:
+                        run.toldAbsent = true
+                        turn.outputs.append(
+                            "✗ Not clicked: a closer look at that place does not show “\(label.prefix(80))”. Find it again on the whole screenshot.")
+                        turn.failed = true
+                        return .next
+                    default: break
+                    }
+                }
+                guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
+            }
             click.witness = native.witness
             click.resolution = native.resolution
             if let r = click.resolution { log?.event("ax", metrics: .init(step: step, ms: Int(r.ms)), debug: ["kind": r.kind.rawValue]) }
             // A precondition verdict covers only the coordinates it actually examined.
-            if checkCondition, native.correction != nil {
+            if checkCondition, native.correction != nil, !native.centred {
                 turn.outputs.append("Correction withheld. Inspect the new image and verify the intended control at its actual position.")
                 turn.failed = true
                 turn.needsFreshFrame = true
                 return .next
             }
             if let grid = native.correction, var target = click.target {
-                target.x = Double(grid.x)
-                target.y = Double(grid.y)
-                target.point = "\(grid.x),\(grid.y)"
+                (target.x, target.y) = grid
+                target.point = Frame.written(grid)
                 click.target = target
                 click.lines = click.lines.map { Self.retarget($0, to: target.point) }
                 // Judge and confirm the corrected destination, never the original crop.
@@ -4045,6 +4107,7 @@ import ImageIO
             return .next
         }
         if executor.background == nil {
+            await parkPointer(request)
             if Preferences.settleSustained { screen?.markAction(); click.marked = true }
             _ = await executor.run(["move \(target.point)"], on: frame, step: step)
             if click.resolution?.kind == .snapped { await waitStill(around: (target.x, target.y)) }
@@ -4071,6 +4134,41 @@ import ImageIO
             risky: orders || click.pastes || labels.contains { $0.map(HoloTools.isRisky) == true || Reservation.books($0) }, mayMatter: matters,
             judgedHarmless: click.judged && !click.irreversible && !click.asksFirst)
         return nil
+    }
+
+    /// The target is on a display Holo does not look at: what it is told instead of a click on something else. Once in a task, for the words
+    /// of the request can also name something here that has no text.
+    private func onAnotherDisplay(_ label: String, frame: Frame, _ run: inout TaskRun) async -> String? {
+        guard !run.sentElsewhere, Displays.all().count > 1 else { return nil }
+        let request = run.request, shown = frame.displayID
+        guard let other = await Task.detached(priority: .userInitiated, operation: { AXTarget.elsewhere(label, request: request, than: shown) }).value,
+            let number = Displays.all().firstIndex(where: { $0.id == other.display })
+        else { return nil }
+        // Its words are on this display too: Holo may well mean those.
+        let name = " " + Self.normalize(other.name) + " "
+        let here = await screenText(frame.jpeg).whole().contains { (" " + Self.normalize($0.text) + " ").contains(name) }
+        guard !here else { return nil }
+        run.sentElsewhere = true
+        log?.event("onAnotherDisplay", metrics: .init(step: run.step), debug: ["display": Int(other.display)])
+        return ClaimCheck.onDisplay(number + 1, other.name)
+    }
+
+    /// Where the target is, on a sharp and enlarged picture of the place around Holo's point (CloseLook).
+    private func closeLook(at p: CGPoint, label: String, frame: Frame, before: Data?, client: HoloClient, step: Int) async -> CloseLook.Answer? {
+        let region = CloseLook.region(around: p, in: frame.bounds), t0 = ProcessInfo.processInfo.systemUptime
+        guard let image = try? await RegionCopy.capture(region, display: frame.displayID), let now = CloseLook.enlarge(image) else { return nil }
+        let model = pool.pick() ?? settings.model
+        pool.noteCall(model)
+        let answer = await CloseLook.find(
+            label, region: region, now: now, before: before.flatMap { CloseLook.part($0, of: frame.bounds, region: region) }, client: client, model: model)
+        let what =
+            switch answer {
+            case .at?: "found"
+            case .absent?: "absent"
+            case nil: "no answer"
+            }
+        log?.event("closeLook", metrics: .init(step: step, ms: ms(since: t0), ok: answer != nil), debug: ["answer": what])
+        return answer
     }
 
     /// Whether a click can have an effect that needs the user's yes (ActionGate). A right-click only opens a menu.
@@ -4387,6 +4485,11 @@ import ImageIO
     private func takeSteering(_ run: inout TaskRun) -> String {
         run.progress = TaskEvidence()
         guardrail.heard()
+        // They may point at something now.
+        if pointerParked, steering.contains(where: ControlHints.referencesPointer) {
+            pointerParked = false
+            Task { [screen] in await screen?.shows(pointer: true) }
+        }
         defer { steering.removeAll() }
         for words in steering {
             replyPolicy.follow(words)
@@ -4604,6 +4707,16 @@ import ImageIO
 
     private func ms(since t: TimeInterval) -> Int { Int((ProcessInfo.processInfo.systemUptime - t) * 1000) }
 
+    /// Hover's own click left the pointer where it is: it says nothing about what the user means, and covers what was clicked.
+    private var pointerParked = false
+
+    /// The pointer goes out of the pictures when Hover clicks, unless the user speaks of what it points at.
+    private func parkPointer(_ request: String) async {
+        guard !pointerParked, executor.background == nil, !ControlHints.referencesPointer(Self.ownWords(request) + " " + steerLog) else { return }
+        pointerParked = true
+        await screen?.shows(pointer: false)
+    }
+
     /// Live capture of the display the session works on (nil until started, or when off).
     private var screen: ScreenStream?
 
@@ -4612,7 +4725,7 @@ import ImageIO
         let app = executor.background?.pid
         if let screen, screen.running, screen.displayID == display, screen.app == app { return }
         screen?.stop()
-        let s = ScreenStream(display: display, maxWidth: settings.maxWidth, app: app)
+        let s = ScreenStream(display: display, maxWidth: settings.maxWidth, app: app, pointer: !pointerParked)
         if app != nil { backgroundWindows = executor.background?.windowsFrame() }
         let gen = generation
         do {
@@ -4810,14 +4923,14 @@ import ImageIO
             if s.displayID == under, let f = s.frame() { return f }
             Task { await self.startStream(under) }  // now looking at another display
         }
-        do { return try await ScreenCapture.capture(display: under, maxWidth: settings.maxWidth) } catch {
+        do { return try await ScreenCapture.capture(display: under, maxWidth: settings.maxWidth, pointer: !pointerParked) } catch {
             log?.event("captureFailed", ["message": error.localizedDescription, "display": Int(under)])
             // That display went away (asleep, unplugged): carry on with the main one.
             observed = nil
             let main = CGMainDisplayID()
             guard main != under else { return nil }
             Task { await self.startStream(main) }
-            return try? await ScreenCapture.capture(display: main, maxWidth: settings.maxWidth)
+            return try? await ScreenCapture.capture(display: main, maxWidth: settings.maxWidth, pointer: !pointerParked)
         }
     }
 
@@ -4902,8 +5015,17 @@ import ImageIO
         }
         if let g = f.grid(executor.input.pointer) { lines.append("Pointer at \(shown(Double(g.x), Double(g.y), on: f)).") }
         if executor.input.holdsAnything { lines.append("Held: \(executor.input.heldDescription).") }
+        if let unit = Self.unit(f, clicks: client?.clicks ?? .grid) { lines.append(unit) }
         if let map = Displays.describe(shown: f.displayID, apps: Displays.appsByDisplay()) { lines.append(map) }
         return lines.joined(separator: "\n")
+    }
+
+    /// How far one step of the scale goes. A page that says "41 px left" is read as 41 steps otherwise: twice as far on a wide display.
+    nonisolated static func unit(_ f: Frame, clicks: ClickScale) -> String? {
+        guard clicks == .grid, f.bounds.width > 0, f.bounds.height > 0 else { return nil }
+        return String(
+            format: "x and y count thousandths of the screenshot, not pixels: 1 in x is %.1f pixels here, 1 in y is %.1f.", f.bounds.width / 1000,
+            f.bounds.height / 1000)
     }
 
     /// A step made of key presses. Text goes to the field that was clicked, so `write` is not one.
@@ -5792,6 +5914,12 @@ public struct PointerAction: Equatable, Sendable {
     /// The same tool on the same spot, give or take 25 grid units (Holo's aim varies by a few).
     public func same(as o: PointerAction) -> Bool {
         near(o, within: 25)
+    }
+
+    /// Another try at the same thing, a little further: the last click on it did not do what Holo wanted.
+    func retries(_ o: PointerAction) -> Bool {
+        let a = Array(ControlName.words(element).prefix(2)), b = Array(ControlName.words(o.element).prefix(2))
+        return name == o.name && near(o, within: 60) && !a.isEmpty && a == b
     }
 
     /// The same item of a list or a grid. Neighbours can be closer than Holo's aim varies: a spot a little off is

@@ -132,7 +132,7 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
     for (answer, name) in [(TestVoice.Answer.silence, "silence"), (.error, "an error"), (.nothing, "nothing at all")] {
         let t = SilentMouth()
         var log: [String] = []
-        t.mouth.onLog = { event, _ in log.append(event) }
+        t.mouth.onLog = { event, _ in if event != "speechReady" { log.append(event) } }
         t.apple.answer("One.", answer)
         t.mouth.say(["One.", "Two.", "Three."], language: "en-US", as: .answer)
         let over = await t.silence()

@@ -196,6 +196,15 @@ import AppKit
         mouth.stop()
     }
 
+    /// The next request begins, and the user did not say it over Hover's voice: the end of the last task is still told, or a "Done" on its way
+    /// would never be heard when one request follows another.
+    func handOver() {
+        writing = [:]
+        question = nil
+        mouth.handOver()
+        userTalks(false)
+    }
+
     /// The user's words were taken, and nothing waits for them any more.
     func taken() {
         stop()

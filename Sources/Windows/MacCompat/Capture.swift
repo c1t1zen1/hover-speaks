@@ -244,6 +244,13 @@ public final class SCStream: @unchecked Sendable {
             fresh = true  // the next picture is given even if nothing moved
         }
     }
+    /// The stream keeps the object it was made with, so what changed in it counts from the next picture on.
+    public func updateConfiguration(_ configuration: SCStreamConfiguration) async throws {
+        lock.withLock {
+            self.configuration.showsCursor = configuration.showsCursor
+            fresh = true
+        }
+    }
     public func startCapture() async throws {
         _ = try SCScreenshotManager.shoot(filter, configuration)
         lock.withLock { running = true }

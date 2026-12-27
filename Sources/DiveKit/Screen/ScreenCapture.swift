@@ -21,6 +21,21 @@ public struct Frame: Sendable {
             y: bounds.minY + min(bounds.height - 1, bounds.height * y / 1000))
     }
 
+    /// The same place as `point` reads it, not the nearest of a thousand: on a wide display one unit is more than a tiny button's half.
+    public func place(_ p: CGPoint) -> (x: Double, y: Double)? {
+        guard bounds.contains(p) else { return nil }
+        return ((p.x - bounds.minX) / bounds.width * 1000, (p.y - bounds.minY) / bounds.height * 1000)
+    }
+
+    /// A place as a command's "X,Y", with two decimals at most.
+    static func written(_ place: (x: Double, y: Double)) -> String {
+        func short(_ value: Double) -> String {
+            let value = (value * 100).rounded() / 100
+            return value == value.rounded() ? String(Int(value)) : String(value)
+        }
+        return short(place.x) + "," + short(place.y)
+    }
+
     public func grid(_ p: CGPoint) -> (x: Int, y: Int)? {
         guard bounds.contains(p) else { return nil }
         return (

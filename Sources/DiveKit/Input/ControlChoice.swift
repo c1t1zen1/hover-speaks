@@ -32,6 +32,18 @@ enum ControlChoice {
         return shown.filter { i in !shown.contains { j in j != i && frames[i].contains(frames[j]) && (frames[j] != frames[i] || j > i) } }
     }
 
+    /// Whether a click on this control goes to its middle, the surest place: a hair off the edge of a tiny button is a miss. Not where the
+    /// place itself matters (a text, a slider), nor in something wide that Holo did not name: it may hold what Holo aims at.
+    static func centres(_ role: String, _ size: CGSize, named: Bool) -> Bool {
+        guard size.width > 1, size.height > 1, size.width.isFinite, size.height.isFinite else { return false }
+        let roles: Set = [
+            "AXButton", "AXCheckBox", "AXRadioButton", "AXSwitch", "AXLink", "AXTab", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXDisclosureTriangle",
+            "AXMenuBarItem", "AXDockItem",
+        ]
+        guard roles.contains(role) else { return false }
+        return named ? size.width <= 320 && size.height <= 80 : size.width <= 28 && size.height <= 28
+    }
+
     /// From the point to the edge of the control; 0 inside it.
     static func distance(_ frame: CGRect, _ p: CGPoint) -> CGFloat {
         hypot(max(frame.minX - p.x, 0, p.x - frame.maxX), max(frame.minY - p.y, 0, p.y - frame.maxY))

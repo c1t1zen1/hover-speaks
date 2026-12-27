@@ -351,6 +351,21 @@ func controlNameChecks() {
         !ControlName.fits("Save Draft button", "Save", there: true) && !ControlName.fits("The button next to Message", "Message", there: true)
             && !ControlName.fits("the second Reply button", "Reply", there: true), "another name is another control there too")
 
+    // What Holo wrote of small buttons on a test page: the name first, then the control in its own words. Known only right beside its point.
+    for (said, name) in [
+        ("Yellow Camera button - the small square icon next to the text \"Yellow Camera\"", "Yellow Camera"),
+        ("Bronze Helmet button - 9px left and 2px up from last position based on \"9 px right, 2 px down of the nearest button\" feedback", "Bronze Helmet"),
+        ("Golden Bridge button (small black square, 2px right and 3px down from previous)", "Golden Bridge"),
+        ("Sunny Kettle small black square button icon", "Sunny Kettle"), ("the small round button labelled “Orange Basket”, at the top", "Orange Basket"),
+        ("Blue Lagoon button (dark square)", "Blue Lagoon"), ("New Tab button in the toolbar", "New Tab"), ("Compose", "Compose"),
+        ("Reply button in Karim's email", "Reply"),
+    ] { check(ControlName.opens(said, name), "“\(said)” begins with “\(name)”") }
+    for (said, name) in [
+        ("Save Draft button", "Save"), ("The ⋯ button next to Message", "Message"), ("icon next to the text \"Save\"", "Save"), ("New tab button", "New"),
+        ("the blue button", "Blue"), ("Next chapter button", "Previous chapter"), ("button labelled Save Draft", "Save"), ("Unmute button", "Mute"),
+        ("", "Compose"), ("Compose button", ""), ("x button", "x"), ("the second Reply button", "Reply"), ("Notes from today", "Notes"),
+    ] { check(!ControlName.opens(said, name), "“\(said)” does not begin with “\(name)”") }
+
     let window = CGRect(x: 100, y: 100, width: 1000, height: 800)
     let corner = CGRect(x: 1050, y: 110, width: 40, height: 20)
     check(!ControlName.misplaced("Compose button at the top right", corner, in: window), "at its place")

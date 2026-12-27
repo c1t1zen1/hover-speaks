@@ -128,6 +128,9 @@ protocol SpeechOutput: AnyObject, Sendable {
 
     func dropSteps() { carryOut(line.dropSteps()) }
 
+    /// The next request begins: how the last one ended is still told.
+    func handOver() { carryOut(line.handOver()) }
+
     // MARK: the orders of the line
 
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -198,6 +201,10 @@ protocol SpeechOutput: AnyObject, Sendable {
         takes[id]?.complete = last
         readiness.worked(take.engine, language: take.line.language, at: Self.now())
         if last { failures[take.engine] = nil }
+        if !take.complete, take.waiting.isEmpty, take.inPlayer == 0 {
+            // How long after the event Hover could be heard, and in which voice.
+            onLog?("speechReady", ["engine": take.engine.rawValue, "ms": Int((Self.now() - take.line.since) * 1000), "length": take.line.text.count])
+        }
         if take.playing { send(piece, id) } else { takes[id]?.waiting.append(piece) }
         carryOut(last ? line.complete(id) : line.sounds(id))
     }
@@ -209,7 +216,7 @@ protocol SpeechOutput: AnyObject, Sendable {
             failures[take.engine] = ((failures[take.engine]?.count ?? 0) + 1, Self.now())
             readiness.failed(take.engine)
         }
-        onLog?("speechFellBack", ["engine": take.engine.rawValue, "error": why])
+        onLog?("speechFellBack", ["engine": take.engine.rawValue, "error": why, "length": take.line.text.count, "loading": loading])
         carryOut(line.failed(id))
     }
 
@@ -256,7 +263,8 @@ protocol SpeechOutput: AnyObject, Sendable {
         for (id, take) in takes.sorted(by: { $0.key < $1.key }) where takes[id] != nil {
             if !take.complete, take.inPlayer == 0 {
                 let cold = readiness.isCold(take.engine, language: take.line.language, at: now)
-                let limit = readiness.limit(take.engine, language: take.line.language, last: take.isLast, midway: line.speaking, at: now)
+                let limit = readiness.limit(
+                    take.engine, language: take.line.language, last: take.isLast, midway: line.speaking, at: now, text: take.line.text)
                 let isLate = !line.speaking && !VoiceReadiness.isWorthSaying(take.line, at: now)
                 if isLate || now - take.newsAt > limit && take.isLast && cold {
                     // The model goes on loading for the next time.

@@ -249,25 +249,68 @@ struct ClickWitness: @unchecked Sendable {
     }
 }
 
-/// Resolve and bind on the same frame grid the executor uses. A correction is valid
-/// only if the rounded destination still hits the exact element in the same app.
+/// Resolve and bind on the same frame the executor uses. A correction is valid
+/// only if the destination still hits the exact element in the same app.
 struct NativeClick: Sendable {
     let resolution: AXTarget.Resolution?
     let witness: ClickWitness?
-    let correction: (x: Int, y: Int)?
+    /// Where the click goes instead, on the frame's scale of 0 to 1000 but not rounded to it: to the control that was named, or to the middle
+    /// of the one it already hits.
+    private(set) var correction: (x: Double, y: Double)?
     let blocked: Bool
     /// The app did not answer in time.
     var slow = false
+    /// The correction leaves the control under Holo's point alone and only goes to its middle.
+    var centred = false
+
+    /// The control that takes the click is the one Holo named.
+    func names(_ label: String) -> Bool {
+        if let kind = resolution?.kind, [.confirmed, .named, .snapped].contains(kind) { return true }
+        guard let name = witness?.identity.label else { return false }
+        return AXTarget.named(label, name, there: true) || ControlName.opens(label, name)
+    }
+
+    /// The same click at a place that a closer look found. It is no other control, only a better point.
+    func going(to place: (x: Double, y: Double)) -> Self {
+        var click = self
+        (click.correction, click.centred) = (place, true)
+        return click
+    }
+
+    /// The control at `point`, once it is this one. Chromium answers a hit test from the one before and only then looks, so the first answer
+    /// after a move can still be the page behind a small button.
+    private static func bind(_ element: AXUIElement, at point: CGPoint, pid: pid_t?) -> Result<ClickWitness, AXRead.Miss> {
+        var seen = ClickWitness.look(point, pid: pid, again: 3)
+        for _ in 0..<3 {
+            if case .success(let now) = seen, CFEqual(now.ref, element) { break }
+            if case .failure(.slow) = seen { break }
+            usleep(30_000)
+            seen = ClickWitness.look(point, pid: pid, again: 1)
+        }
+        return seen
+    }
+
+    /// The middle of the control that `bound` holds, when that is a better place for the click and still hits it. Nil: the point stays.
+    private static func middle(of bound: ClickWitness, label: String, frame: Frame, pid: pid_t?) -> (place: (x: Double, y: Double), witness: ClickWitness)? {
+        let id = bound.identity, centre = CGPoint(x: id.frame.midX, y: id.frame.midY)
+        guard !id.secure, id.enabled,
+            ControlChoice.centres(id.role, id.frame.size, named: AXTarget.named(label, id.label, there: true) || ControlName.opens(label, id.label)),
+            hypot(centre.x - bound.point.x, centre.y - bound.point.y) > 0.25, let place = frame.place(centre),
+            case .success(let there) = bind(bound.ref, at: frame.point(place.x, place.y), pid: pid), CFEqual(there.ref, bound.ref),
+            there.identity.unchanged(id)
+        else { return nil }
+        return (place, there)
+    }
 
     static func prepare(at point: CGPoint, label: String, frame: Frame, pid: pid_t?, correct: Bool) -> Self {
         let result = correct ? AXTarget.resolve(point: point, described: label, pid: pid) : nil
         let rejected = Self(resolution: result, witness: nil, correction: nil, blocked: true)
         if let element = result?.element, element.isSecure || !element.enabled && element.actionable { return rejected }
         if let result, result.kind == .snapped {
-            guard let element = result.element, let grid = frame.grid(element.center) else { return rejected }
-            let destination = frame.point(Double(grid.x), Double(grid.y))
+            guard let element = result.element, let grid = frame.place(element.center) else { return rejected }
+            let destination = frame.point(grid.x, grid.y)
             let number = AXTarget.number(in: label), byNumber = number != nil && number == AXTarget.number(in: element.name)
-            let seen = ClickWitness.look(destination, pid: pid, again: 3)
+            let seen = bind(element.ref, at: destination, pid: pid)
             guard case .success(let bound) = seen else {
                 if case .failure(.slow) = seen { return Self(resolution: result, witness: nil, correction: nil, blocked: true, slow: true) }
                 // A table cell is not one of the controls a witness follows: the hit test decides.
@@ -276,7 +319,8 @@ struct NativeClick: Sendable {
                 return Self(resolution: result, witness: nil, correction: grid, blocked: false)
             }
             guard CFEqual(bound.ref, element.ref), bound.identity.pid == element.pid, !bound.identity.secure,
-                bound.identity.enabled, byNumber || AXTarget.named(label, bound.identity.label, there: false)
+                bound.identity.enabled,
+                byNumber || AXTarget.named(label, bound.identity.label, there: false) || ControlName.opens(label, bound.identity.label)
             else { return rejected }
             return Self(resolution: result, witness: bound, correction: grid, blocked: false)
         }
@@ -289,6 +333,9 @@ struct NativeClick: Sendable {
         }
         if result?.kind == .ambiguous { return rejected }
         if bound?.conflicts(with: label) == true { return rejected }
+        if correct, let bound, let middle = middle(of: bound, label: label, frame: frame, pid: pid) {
+            return Self(resolution: result, witness: middle.witness, correction: middle.place, blocked: false, centred: true)
+        }
         var slow = false
         if case .failure(.slow) = seen { slow = true }
         return Self(resolution: result, witness: bound, correction: nil, blocked: false, slow: slow)

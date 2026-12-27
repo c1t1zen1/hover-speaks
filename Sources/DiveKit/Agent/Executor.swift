@@ -4,7 +4,14 @@ public struct LineResult: CustomStringConvertible, Sendable {
     public let line: String
     public let ok: Bool
     public let note: String?
-    public var description: String { (ok ? "✓ " : "✗ ") + line + (note.map { " → " + $0 } ?? "") }
+    public var description: String { (ok ? "✓ " : "✗ ") + Self.whole(line) + (note.map { " → " + $0 } ?? "") }
+
+    /// A click that went to the middle of a control has decimals. Holo reads whole numbers, as it writes them.
+    static func whole(_ line: String) -> String {
+        guard let end = line.range(of: #"^(double|right)?click \d+(\.\d+)?,\d+(\.\d+)?"#, options: .regularExpression)?.upperBound else { return line }
+        let words = line[..<end].split(separator: " "), place = words[1].split(separator: ",").compactMap { Double($0) }
+        return words[0] + " " + place.map { String(Int($0.rounded())) }.joined(separator: ",") + line[end...]
+    }
 }
 
 public struct BatchResult: Sendable {

@@ -116,6 +116,15 @@ func voiceChoiceChecks() {
             check(heard == sentences, "\(talk), \(phase): \(heard)")
         }
     }
+    // The next request comes while “Done” is still on its way: it is said all the same. Not when the user stops Hover or starts to talk.
+    for (next, expected) in [({ $0.nextRequest() }, 1), ({ $0.stop(nil) }, 0), ({ $0.stop("Stopped") }, 0)] as [((Agent) -> Void, Int)] {
+        let (agent, silent) = speaker()
+        silent.apple.answer("Done.", .slow(0.2))
+        agent.emit(0, .completed)
+        next(agent)
+        _ = await silent.silence()
+        check(min(1, silent.speaker.played) == expected, "“Done” is heard \(expected) times: \(silent.speaker.played)")
+    }
     for stop in ["Stopped", InputDriver.interrupted] {
         let (agent, silent) = speaker()
         agent.emit(0, .failed(stop))

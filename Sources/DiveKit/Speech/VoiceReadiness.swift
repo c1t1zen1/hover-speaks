@@ -49,10 +49,14 @@ struct VoiceReadiness {
         engine == .local && loaded.map { $0.family != SpokenText.code(language) || now - $0.at > Self.staysLoaded } ?? true
     }
 
-    /// How long this voice may take for its first sound. `last`: no other voice is left to try.
-    func limit(_ engine: SpeechVoice.Engine, language: String, last: Bool, midway: Bool, at now: TimeInterval) -> TimeInterval {
-        guard last, isCold(engine, language: language, at: now) else { return engine == .apple ? applePatience : patience }
-        return midway ? min(midwayPatience, coldPatience) : coldPatience
+    /// How long this voice may take for its first sound. `last`: no other voice is left to try. `text`: the sentence. The model on this Mac gives
+    /// it as a whole, so a long one takes longer, and a Mac that is busy with something else adds to it.
+    func limit(_ engine: SpeechVoice.Engine, language: String, last: Bool, midway: Bool, at now: TimeInterval, text: String = "") -> TimeInterval {
+        let isCold = isCold(engine, language: language, at: now)
+        if last, isCold { return midway ? min(midwayPatience, coldPatience) : coldPatience }
+        guard engine == .local else { return applePatience }
+        // Up to 9 s for 90 characters: the other voice still has time before the sentence is old (`isWorthSaying`).
+        return isCold ? patience : patience * min(2.25, max(1, 1 + 0.02 * Double(text.count - 28)))
     }
 
     /// How long after it happened a sentence is still worth hearing. What waits for the user's answer always is.

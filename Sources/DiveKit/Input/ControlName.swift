@@ -21,6 +21,27 @@ enum ControlName {
         }
     }
 
+    /// The description starts with the name, and goes on about that control in Holo's own words: "Save button - the small square icon next to
+    /// the text “Save”". Or it says what the control is called. Those words are not checked, so this only knows the control right beside
+    /// Holo's point (`ControlChoice.near`), never one further away.
+    static func opens(_ description: String, _ name: String) -> Bool {
+        let said = words(description), named = words(name)
+        guard !named.isEmpty, named.joined().count >= 2, named.count <= said.count,
+            !named.allSatisfy({ added.contains($0) || places.contains($0) || leads.contains($0) })
+        else { return false }
+        return (0...(said.count - named.count)).contains { start in
+            let before = said[..<start]
+            guard Array(said[start..<(start + named.count)]) == named, before.allSatisfy({ added.contains($0) || called.contains($0) }) else { return false }
+            let rest = said[(start + named.count)...]
+            guard let next = rest.first else { return true }
+            if before.contains(where: called.contains), leads.contains(next) { return true }
+            let kind = rest.drop(while: looks.contains)
+            guard let first = kind.first else { return false }
+            // "New tab button" is not a button called "New".
+            return plain.contains(first) || kinds.contains(first) && !(kind.dropFirst().first.map { plain.contains($0) || kinds.contains($0) } ?? false)
+        }
+    }
+
     /// The place in the description is on the other side of the window from the control. Only when it is far off: "at the top" may be the top
     /// of a dialog in the middle.
     static func misplaced(_ description: String, _ control: CGRect, in window: CGRect) -> Bool {
@@ -44,6 +65,14 @@ enum ControlName {
             + "blue red green grey gray white black purple orange yellow pink dark light small large big little round rounded colored coloured primary "
             + "le la les l un une ce cette bouton lien icone champ onglet case bleu bleue rouge vert verte gris grise blanc blanche noir noire petit petite grand grande"
     )
+    /// What says that a name comes next.
+    private static let called = list("called named labeled labelled titled marked reading saying appele appelee nomme nommee intitule intitulee")
+    /// Words for a control that are seldom the end of its name, and those that often are ("New tab", "Search field").
+    private static let plain = list("button btn link icon bouton lien icone")
+    private static let kinds = list("tab item option checkbox box toggle switch field input label control element onglet case champ")
+    /// How a control looks.
+    private static let looks = list(
+        "blue red green grey gray white black purple orange yellow pink dark light tiny small large big little round rounded square circular colored coloured")
     /// Where things are, whatever they are.
     private static let places = list(
         "top bottom left right upper lower middle center centre corner side edge hand page window dialog popup panel bar toolbar sidebar header footer "

@@ -34,13 +34,20 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var cover: ScreenCover?
     private var refiltering = false
     public private(set) var running = false
+    /// How the pictures are taken, and whether the pointer is in them.
+    private var config: SCStreamConfiguration?
+    private var pointer: Bool
     /// Background mode: only this process's windows are captured (even under other windows), framed on them.
     public let app: pid_t?
     /// What the pictures show, in global points (top-left origin): the display, or the app's windows.
     public private(set) var bounds: CGRect
 
-    public init(display: CGDirectDisplayID, maxWidth: Int, app: pid_t? = nil, sustainedOnly: Bool = Preferences.settleSustained) {
+    public init(
+        display: CGDirectDisplayID, maxWidth: Int, app: pid_t? = nil, pointer: Bool = true, sustainedOnly: Bool = Preferences.settleSustained
+    ) {
         self.sustainedOnly = sustainedOnly
+        // The user's pointer has nothing to do with an app worked on in the background.
+        self.pointer = pointer && app == nil
         displayID = display
         self.maxWidth = maxWidth
         self.app = app
@@ -86,8 +93,8 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         if let sourceRect { config.sourceRect = sourceRect }
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        // The user's pointer has nothing to do with an app worked on in the background.
-        config.showsCursor = app == nil
+        config.showsCursor = pointer
+        self.config = config
         config.queueDepth = 4
         lock.withLock { pixelSize = CGSize(width: config.width, height: config.height) }
         let s = SCStream(filter: cover.filter, configuration: config, delegate: self)
@@ -97,6 +104,14 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         running = true
         // The first frame arrives within a few tens of ms.
         for _ in 0..<40 where lock.withLock({ latest == nil }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    /// Shows the pointer in the next pictures, or leaves it out: after a click it covers what was clicked.
+    func shows(pointer on: Bool) async {
+        guard app == nil, on != pointer, let config, let stream else { return }
+        pointer = on
+        config.showsCursor = on
+        try? await stream.updateConfiguration(config)
     }
 
     public func stop() {

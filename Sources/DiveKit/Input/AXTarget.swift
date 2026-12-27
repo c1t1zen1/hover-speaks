@@ -321,7 +321,9 @@ public enum AXTarget {
         if hit.actionable {
             if exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
             // Called so in more words: no other control is looked for.
-            if named(described, hit.name, there: true) { return Resolution(kind: .named, element: hit, ms: ms()) }
+            if named(described, hit.name, there: true) || ControlName.opens(described, hit.name) {
+                return Resolution(kind: .named, element: hit, ms: ms())
+            }
             // A control without a name (an icon button): Holo aimed at it, pixels decide.
             if hit.name.isEmpty { return Resolution(kind: .unnamed, element: hit, ms: ms()) }
         }
@@ -339,8 +341,8 @@ public enum AXTarget {
                 return own.filter { named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area) }
             }
             func matters(_ name: String) -> Bool { ActionGate.mayMatter(name) || ControlChoice.closes(name) }
-            func choose(_ found: [AXElement], all: Bool) -> AXElement? {
-                let harmless = !matters(described) && !found.contains { matters($0.name) }
+            func choose(_ found: [AXElement], all: Bool, harmless: Bool? = nil) -> AXElement? {
+                let harmless = harmless ?? (!matters(described) && !found.contains { matters($0.name) })
                 guard let index = ControlChoice.pick(found.map(\.frame), at: p, harmless: harmless, all: all) else { return nil }
                 let best = found[index]
                 guard best.enabled, hypot(best.center.x - p.x, best.center.y - p.y) <= ControlChoice.reach, !hit.actionable || best.role == hit.role,
@@ -348,15 +350,19 @@ public enum AXTarget {
                 else { return nil }
                 return best
             }
+            /// Named at the start of a longer description ("Save button - the small square next to…"): only right beside the point, only what
+            /// has no effect of its own, and the longest such name.
+            func beside(_ found: [AXElement]) -> AXElement? {
+                let own = found.filter { $0.pid == hit.pid && !$0.isSecure && !matters($0.name) && ControlName.opens(described, $0.name) }
+                let longest = own.map { ControlName.words($0.name).count }.max()
+                return choose(own.filter { ControlName.words($0.name).count == longest }, all: false, harmless: true)
+            }
             // Around the point first: a window can be too large to be searched as a whole.
-            let close =
-                matters(described)
-                ? []
-                : meant(
-                    controls(
-                        pid: hit.pid, around: p, within: ControlChoice.reach, budget: 0.12,
-                        inWindow: surroundings(of: hit.ref, at: p, within: ControlChoice.reach, window: window), nearOnly: true))
-            if let best = choose(close, all: false) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
+            let around = controls(
+                pid: hit.pid, around: p, within: ControlChoice.reach, budget: 0.12,
+                inWindow: surroundings(of: hit.ref, at: p, within: ControlChoice.reach, window: window), nearOnly: true)
+            let close = matters(described) ? [] : meant(around)
+            if let best = choose(close, all: false) ?? beside(around) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
             let everywhere = meant(controls(pid: hit.pid, around: p, within: ControlChoice.reach, inWindow: window))
             if let best = choose(everywhere, all: true) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
             let same = (everywhere.isEmpty ? close : everywhere).filter { exactLabel(described, $0.name) }
@@ -369,6 +375,50 @@ public enum AXTarget {
         }
         if let best = numbered(near: hit, at: p, described: described) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
         return Resolution(kind: hit.actionable ? .mismatch : .unnamed, element: hit, ms: ms())
+    }
+
+    // MARK: other displays
+
+    /// The one other display with a control that both Holo's description and the user's request name, when several displays are in use and
+    /// the target is not where Holo looks. Nil when no display has it, or more than one. Windows hidden from Holo are left out. The apps are
+    /// asked side by side: a large window of one must not use up the time of the others.
+    static func elsewhere(_ described: String, request: String, than shown: CGDirectDisplayID, budget: TimeInterval = 0.5) -> (
+        display: CGDirectDisplayID, name: String
+    )? {
+        let displays = Displays.all(), asked = ControlName.words(request)
+        guard displays.count > 1, !Set(ControlName.words(described)).subtracting(filler).isDisjoint(with: asked) else { return nil }
+        let end = ProcessInfo.processInfo.systemUptime + budget, own = ProcessInfo.processInfo.processIdentifier, look = HiddenWindows.look()
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var owners: [pid_t] = [], hidden: Set<pid_t> = Set(look.hidden.values)
+        for info in list {
+            guard (info[kCGWindowLayer as String] as? Int ?? 1) == 0, let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != own,
+                !owners.contains(pid), !hidden.contains(pid), let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                let display = Displays.display(
+                    for: CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0), among: displays), display != shown
+            else { continue }
+            if HiddenApps.hides(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) { hidden.insert(pid) } else { owners.append(pid) }
+        }
+        let apps = Array(owners.prefix(12)), lock = NSLock()
+        nonisolated(unsafe) var found: [CGDirectDisplayID: String] = [:]
+        DispatchQueue.concurrentPerform(iterations: apps.count) { i in
+            let app = AXUIElementCreateApplication(apps[i])
+            AXUIElementSetMessagingTimeout(app, timeout)
+            for window in (attribute(app, kAXWindowsAttribute) as [AXUIElement]?) ?? [] {
+                let left = end - ProcessInfo.processInfo.systemUptime
+                guard left > 0 else { return }
+                guard let frame = AXRead.rect(window), let display = Displays.display(for: frame, among: displays), display != shown else { continue }
+                let controls = controls(pid: apps[i], around: CGPoint(x: frame.midX, y: frame.midY), budget: min(left, 0.25), inWindow: window)
+                if let hit = controls.first(where: { isMeant($0, described, asked) }) { lock.withLock { found[display] = hit.name } }
+            }
+        }
+        return found.count == 1 ? found.first.map { ($0.key, $0.value) } : nil
+    }
+
+    private static func isMeant(_ control: AXElement, _ described: String, _ asked: [String]) -> Bool {
+        let name = ControlName.words(control.name)
+        guard !control.isSecure, !name.isEmpty, name.count <= asked.count, exactLabel(described, control.name) || ControlName.opens(described, control.name)
+        else { return false }
+        return (0...(asked.count - name.count)).contains { Array(asked[$0..<($0 + name.count)]) == name }
     }
 
     // MARK: small numbers

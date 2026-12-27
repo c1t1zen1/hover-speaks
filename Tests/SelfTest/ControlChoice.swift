@@ -34,6 +34,34 @@ func controlChoiceChecks() {
     check(pick([box(0, 0, 0, 0), box(100)], 90) == 1, "a control without a size is no target")
     check(pick([box(.nan), box(100)], 90) == 1, "nor one whose place cannot be read")
 
+    // The middle of a control: the surest place to click it.
+    func centres(_ role: String, _ w: CGFloat, _ h: CGFloat, named: Bool = true) -> Bool {
+        ControlChoice.centres(role, CGSize(width: w, height: h), named: named)
+    }
+    check(centres("AXButton", 3, 3) && centres("AXButton", 3, 3, named: false), "a tiny button, whatever it is called")
+    check(centres("AXButton", 120, 32) && centres("AXCheckBox", 16, 16) && centres("AXLink", 90, 18), "what Holo named")
+    check(!centres("AXButton", 120, 32, named: false), "a wide one with another name may hold what Holo aims at")
+    check(!centres("AXButton", 900, 60) && !centres("AXButton", 200, 200), "not a whole card or row")
+    for role in ["AXTextField", "AXTextArea", "AXSlider", "AXCell", "AXRow", "AXWebArea", "AXGroup", "AXComboBox", "AXIncrementor", "AXScrollBar"] {
+        check(!centres(role, 20, 20), "in \(role) the place matters")
+    }
+    check(!centres("AXButton", .nan, 3) && !centres("AXButton", 0, 0), "a size that cannot be read")
+
+    // The place itself, not the nearest of a thousand: on a wide display one unit is more than half of a tiny button.
+    let wide = Frame(jpeg: Data(), pixelSize: CGSize(width: 1920, height: 1080), bounds: CGRect(x: -3440, y: 100, width: 3440, height: 1440), displayID: 7)
+    for p in [CGPoint(x: -3200.5, y: 101.5), CGPoint(x: -1, y: 1400), CGPoint(x: -1719.25, y: 820.75)] {
+        guard let place = wide.place(p) else { check(false, "on the display"); continue }
+        let line = Agent.retarget("click 1,1", to: Frame.written(place)), back = Agent.clickPoint(line, frame: wide) ?? .zero
+        check(hypot(back.x - p.x, back.y - p.y) < 0.05, "\(p) comes back as \(back) from “\(line)”")
+        guard let whole = wide.grid(p) else { check(false, "on the grid"); continue }
+        check(hypot(wide.point(Double(whole.x), Double(whole.y)).x - p.x, 0) < 1.73, "whole units are only near")
+    }
+    check(wide.place(CGPoint(x: 5, y: 200)) == nil, "another display")
+    let told = LineResult(line: "doubleclick 654.38,841.5 shift", ok: true, note: "at 2.5 s").description
+    check(told == "✓ doubleclick 654,842 shift → at 2.5 s", "Holo reads whole numbers: \(told)")
+    check(LineResult(line: "type 1.25,2.5", ok: false, note: nil).description == "✗ type 1.25,2.5", "only of a click")
+    check(Frame.written((500, 20.004)) == "500,20" && Frame.written((0.126, 999.5)) == "0.13,999.5", "short when it can be")
+
     for name in ["Close", "Close tab button", "the X in the corner", "×", "Quit", "Annuler", "Schließen", "Réduire", "Stop sharing"] {
         check(ControlChoice.closes(name), "\(name) closes or leaves something")
     }

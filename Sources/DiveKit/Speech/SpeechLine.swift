@@ -128,6 +128,17 @@ struct SpeechLine {
         return waiting.filter(\.asked).map { .forget($0.line.id) } + advance()
     }
 
+    /// The next request begins, and the user did not say it over Hover's voice: how the last one ended is still told. Its steps are old news,
+    /// and its questions are not asked any more.
+    mutating func handOver() -> [Order] {
+        expectsMore = false
+        func isOver(_ line: Line) -> Bool { line.waits || line.kind == .question }
+        guard !entries.contains(where: { $0.playing && isOver($0.line) }) else { return stop() }
+        let over = entries.filter { !$0.playing && (isOver($0.line) || $0.line.kind == .step) }
+        entries.removeAll { !$0.playing && (isOver($0.line) || $0.line.kind == .step) }
+        return over.filter(\.asked).map { .forget($0.line.id) } + advance()
+    }
+
     /// The user began to talk (true), or is done: Hover does not start to speak over them. A sentence under way goes on.
     mutating func hold(_ on: Bool) -> [Order] {
         held = on
