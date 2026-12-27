@@ -30,10 +30,12 @@ extension CloudSpeechSession {
 /// Without its key, a service leaves the voice to Parakeet.
 public enum CloudSpeech {
     public static var engine: String {
-        engine(setting: Preferences.speechEngine, hasElevenLabs: hasElevenLabs, hasGradiumKey: Credentials.gradiumKey() != nil)
+        engine(
+            setting: Preferences.speechEngine, hasElevenLabs: hasElevenLabs, hasGradiumKey: Credentials.gradiumKey() != nil, localOnly: LocalOnly.on)
     }
 
-    static func engine(setting: String?, hasElevenLabs: Bool, hasGradiumKey: Bool) -> String {
+    static func engine(setting: String?, hasElevenLabs: Bool, hasGradiumKey: Bool, localOnly: Bool = false) -> String {
+        if localOnly { return setting == "whisper-gpu" ? "whisper-gpu" : "local" }
         // Older versions named the voice on this Mac after Apple's recognizer or Whisper.
         if let setting, !setting.isEmpty { return ["apple", "whisper"].contains(setting) ? "local" : setting }
         return hasElevenLabs ? "elevenlabs" : hasGradiumKey ? "gradium" : "local"
@@ -107,6 +109,7 @@ public final class GradiumSession: NSObject, CloudSpeechSession, @unchecked Send
         let delay = Preferences.gradiumDelayFrames
         lookahead = Self.lookahead(delay: delay)
         super.init()
+        guard LocalOnly.allows(Self.endpoint) else { fail(); return }
         var request = URLRequest(url: Self.endpoint)
         request.setValue(key, forHTTPHeaderField: "x-api-key")
         let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)

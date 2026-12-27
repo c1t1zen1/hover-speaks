@@ -10,12 +10,15 @@ import DiveKit
     init(lines: @escaping () -> [NSMenuItem]) {
         self.lines = lines
         super.init()
-        item.button?.image = Self.mark()
+        dress()
         item.button?.toolTip = AppDelegate.branch.map { "\(AppIdentity.name), \($0)" } ?? AppIdentity.name
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
     }
+
+    /// The app's mark, or the glass ball (`glassLook`).
+    func dress() { item.button?.image = Preferences.glassLook ? Self.ball() : Self.mark() }
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
@@ -33,6 +36,21 @@ import DiveKit
         image.accessibilityDescription = AppIdentity.name
         return image
     }
+
+    /// The glass ball, its eyes left clear. A template image too.
+    private static func ball() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.translateBy(x: bounds.midX, y: bounds.midY)
+            context.addEllipse(in: CGRect(x: -7.5, y: -7.5, width: 15, height: 15))
+            for x in [-3.5, 1.1] { context.addEllipse(in: CGRect(x: x, y: -2.9, width: 2.4, height: 4.4)) }
+            context.fillPath(using: .evenOdd)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = AppIdentity.name
+        return image
+    }
 }
 
 extension AppDelegate {
@@ -44,6 +62,11 @@ extension AppDelegate {
             return item
         }
         var out = Self.branch.map { [NSMenuItem(title: $0, action: nil, keyEquivalent: ""), .separator()] } ?? []
+        if LocalOnly.on {
+            let promise = NSMenuItem(title: "Nothing Leaves This Mac", action: nil, keyEquivalent: "")
+            promise.image = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil)
+            out += [promise, .separator()]
+        }
         out += [
             line("Show Hover", #selector(openBar), "h", [.control, .command]),
             line(agent.voiceActive ? "Stop Listening" : "Start Listening", #selector(toggleVoiceFromMenuBar), "h", .control),
@@ -73,5 +96,4 @@ extension AppDelegate {
     static var branch: String? { Bundle.main.object(forInfoDictionaryKey: "HoverBranch") as? String }
 
     @objc func toggleVoiceFromMenuBar() { toggleVoice() }
-    @objc func forgetConversation() { agent.forgetConversation() }
 }

@@ -106,6 +106,7 @@ public enum ElevenLabsConnection {
     }
 
     private static func command(_ action: Action, home: URL) async throws -> Data {
+        guard !LocalOnly.on else { throw LocalOnly.Refused() }
         let process = Process()
         process.executableURL = helper
         process.currentDirectoryURL = home

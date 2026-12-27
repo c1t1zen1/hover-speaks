@@ -81,7 +81,9 @@ public enum ServerCheck {
             return (status == 200 ? ids : nil, status)
         }
         let found: (ids: [String]?, status: Int)
-        do { found = try await list(base) } catch { return Report(result: .unreachable) }
+        do { found = try await list(base) } catch {
+            return Report(result: OwnServer.isBlockedHTTP(error) ? .failed(OwnServer.blockedHTTP) : .unreachable)
+        }
         if found.status == 401 || found.status == 403 { return Report(result: .refused) }
         let hasV1 = base.pathComponents.contains("v1")
         if found.ids == nil, !hasV1 {

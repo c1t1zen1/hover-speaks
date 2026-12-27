@@ -52,6 +52,11 @@ without the app, an account or a sign-in. The repository does not keep the score
 Three more checks were made in headless Chrome: Google Maps (zoom on the user's place, 3 of 3), Excalidraw (4 boxes and 3 arrows
 drawn in about 7 s) and Piskel (672 of 672 pixels painted).
 
+Google Maps and Google Earth on the web have [a bench of their own](development.md#google-maps-and-google-earth), run on
+27 December: directions with stops, traffic, satellite, Street View, turning and tilting Earth, and a map with pins. 31 of 33.
+Street View from a precise spot still fails ("the Arc de Triomphe from the Champs-Élysées"), and "seen from the west" is sometimes
+taken the wrong way round. A map of 20 pins in Google Earth, without an account, took 123 steps and 6 minutes.
+
 ### On still pictures of the real site
 
 [`bench/ground`](../bench/ground/make_tasks.py) asks for one click on a screenshot of French Wikipedia, GitHub, Lichess or
@@ -94,6 +99,8 @@ The other tools (`click`, `write`, `scroll`, `zoom`, `copy_part`…) are the sam
 | Google Calendar, Gmail | Goes to the tab already open, in any window and any view | [BrowserTabs.swift](../Sources/DiveKit/Input/BrowserTabs.swift) |
 | Spotify | Opens a search with a `spotify:search:` link, then plays the song | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`hints`) |
 | Google Maps | Finds the user's place | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`hints`) |
+| Google Maps, Google Earth on the web | Opens directions, a place or a view by its address, reads what is shown in the address, and turns the map in the same tab | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
+| Google Earth on the web | Puts pins in a local KML file, without an account | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
 | Google Maps, OpenStreetMap, Mapbox, Google Earth, Waze | Zooms with the wheel at the place asked for | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`isMap`) |
 | reCAPTCHA, hCaptcha, Cloudflare | Leaves the check to the user, then goes on | [HumanCheck.swift](../Sources/DiveKit/Agent/HumanCheck.swift) |
 | Chrome and other Chromium browsers | Asks for access to the page; refuses background mode | [AXTarget.swift](../Sources/DiveKit/Input/AXTarget.swift), [Background.swift](../Sources/DiveKit/Agent/Background.swift) |

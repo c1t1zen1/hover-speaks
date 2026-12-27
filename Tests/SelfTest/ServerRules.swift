@@ -47,7 +47,8 @@ func serverRulesChecks() async {
     check(!server.mayUseH(hasHKey: true, status: 401) && !server.mayUseH(hasHKey: true, status: 400), "not for a refusal")
     check(!ModelServer(fallbackToH: true).mayUseH(hasHKey: true, status: nil), "nothing to stand in for on H")
     check(ModelServer().limit(2) == 2 && ModelServer().limit(2.5) == 2.5, "H's limits stay")
-    check(server.limit(2) == 30 && ModelServer(base: local, timeout: 8).limit(2) == 8, "an own server's checks get longer")
+    check(ModelServer(base: local, timeout: 120).limit(2) == 30 && ModelServer(base: local, timeout: 8).limit(2) == 8, "an own server's checks get longer")
+    check(server.timeout == 300 && server.limit(2) == 75, "and minutes to answer, when the user set nothing")
 
     check(ModelServer.saved(address: nil, source: nil, environment: "e") == "e", "the environment's server")
     check(ModelServer.saved(address: nil, source: "h", environment: "e") == nil, "H chosen on the Model page")

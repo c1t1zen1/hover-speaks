@@ -99,7 +99,8 @@ screen.
 The orb says one thing at a time: nothing when Hover is off, “Listening”, “Working”, “Paused” while you use
 the trackpad, the mouse or the keys, or “Waiting for you” when Hover has asked something; the question stays until you
 answer. With the microphone off, the text field opens again once the question is written: type your answer and press Return. If you have typed or clicked in another app since your request,
-the field leaves the keyboard there: click it or press ⌃⌘H to answer. **Hover → Show Live Captions** shows each word heard and each step instead.
+the field leaves the keyboard there: click it or press ⌃⌘H to answer. After a typed request, that field is under the question
+itself. **Hover → Show Live Captions** shows each word heard and each step instead.
 
 Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar icon. Correct a running task by saying “No, the other window”
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
@@ -214,8 +215,12 @@ has no name, for instance, and each button can be pressed once.
 also shows an answer next to the orb: it drops from it, and folds back into it once there was time to read. This works in the
 background too.
 
-A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
+A long answer shows its last lines. Titles, lists, tables, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
+After a typed request, a small bead sits in the answer. Its edge swells under the pointer, and a click lets a text field fall from it;
+⌃⌘H does the same. What you
+send goes up into the orb with the answer before it, and the next answer comes down alone. The field comes back under it, unless
+you went on to another app or Hover had to click or type meanwhile; type nothing and it folds away with the answer. Esc closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.
 Click the orb to revisit an answer after it fades: the last request is on top, and the two answers before it are
 one click away. Hover keeps them in memory only, until it quits. Turn on **Reduce Motion** in macOS to disable
@@ -223,7 +228,7 @@ the typing effect and the animations. Progress, errors and confirmation prompts 
 
 A request made within five minutes of the last reply continues the conversation, typed or spoken:
 ask “When is my next meeting with Camille?”, then say “Move it to Friday”.
-Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked.
+Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked or typing under its answer.
 
 Opening a second copy brings the running app to the front.
 

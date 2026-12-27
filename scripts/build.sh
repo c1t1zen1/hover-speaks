@@ -69,6 +69,7 @@ SPARKLE=$C/Frameworks/Sparkle.framework
 for part in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do codesign "${SIGN[@]}" "$part"; done
 mkdir -p "$C/Resources/Fonts" && cp Resources/Fonts/* "$C/Resources/Fonts/"
 cp -R Resources/SileroVAD.mlmodelc "$C/Resources/"
+mkdir -p "$C/Resources/Acts" && cp Resources/Acts/*.heic "$C/Resources/Acts/"
 mkdir -p "$C/Resources/Legal" && cp Resources/Legal/*.md "$C/Resources/Legal/"
 if [ ! -f build/Hover.icns ] || [ Resources/HoverIcon.png -nt build/Hover.icns ]; then
   rm -rf build/icon.iconset; mkdir -p build/icon.iconset
@@ -97,6 +98,7 @@ cat > "$C/Info.plist" <<PLIST
   <key>NSMicrophoneUsageDescription</key><string>Hover Speaks listens while you talk to it.</string>
   <key>NSCameraUsageDescription</key><string>Hover Speaks looks through the camera when you ask it to read a drawing you hold up.</string>
   <key>NSAppleEventsUsageDescription</key><string>Hover Speaks works on the spreadsheet or the files you ask it about.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Hover Speaks connects to your own model server if you run it on another machine of your network.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Hover Speaks looks at your screen to operate your Mac for you.</string>
 $([ -n "$BRANCH" ] && echo "  <key>HoverBranch</key><string>$BRANCH</string>")
 $([ -n "$FEED" ] && echo "  <key>SUFeedURL</key><string>$FEED</string>")

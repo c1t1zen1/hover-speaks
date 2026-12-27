@@ -1,0 +1,15 @@
+module CHoverWin {
+  header "audio.h"
+  header "ax.h"
+  header "canvas.h"
+  header "desk.h"
+  header "http.h"
+  header "image.h"
+  header "neural.h"
+  header "office.h"
+  header "sandbox.h"
+  header "spoken.h"
+  header "trust.h"
+  header "words.h"
+  export *
+}

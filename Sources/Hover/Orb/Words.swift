@@ -17,7 +17,7 @@ final class Words: NSView {
             field.lineBreakMode = .byTruncatingTail; field.maximumNumberOfLines = 1
             addSubview(field)
         }
-        detail.textColor = H.steel
+        detail.textColor = H.mist
         label.wantsLayer = true
     }
     required init?(coder: NSCoder) { fatalError() }

@@ -127,6 +127,9 @@ enum HiddenWindows {
         guard !unreadable(list[0]), !unreadable(list[1]) else { return .hidden }
         let text = list.map { $0 as? String ?? "" }
         if Preferences.hidePrivateWindows, isPrivate(title: text[0]) { return .hidden }
+        #if os(Windows)
+            if Preferences.hidePrivateWindows, PrivateWindows.mayBe(window, id: id) { return .hidden }
+        #endif
         // Chrome and the browsers built on it give the page's address on the window itself.
         if !text[1].isEmpty {
             let bar = engine == .other && !HiddenSites.hides(text[1]) ? chromeBar(of: window, id: id) : nil
@@ -225,16 +228,22 @@ enum HiddenWindows {
 
     /// The window server's number of an Accessibility window. No public call gives it; without it, browsers stay hidden.
     private static func id(of window: AXUIElement) -> CGWindowID? {
-        typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
-        var id = CGWindowID(0)
-        return unsafeBitCast(symbol, to: Call.self)(window, &id) == .success && id != 0 ? id : nil
+        #if os(Windows)
+            return AXWindowID(window)
+        #else
+            typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+            guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+            var id = CGWindowID(0)
+            return unsafeBitCast(symbol, to: Call.self)(window, &id) == .success && id != 0 ? id : nil
+        #endif
     }
 
     // MARK: private windows
 
     /// Browsers say it only in the window's title, in the user's language.
     static func isPrivate(title: String) -> Bool {
+        // "Page - [InPrivate] - Microsoft Edge" on Windows.
+        if title.contains(" [InPrivate] ") { return true }
         // "Page - Google Chrome (Incognito)". A named profile comes after a dash instead: "Page - Google Chrome - Work (H)".
         if title.range(of: #"[-–—] (Google Chrome|Chromium|Microsoft Edge|Brave|Vivaldi|Opera)( \w+)? ?[(（][^()（）]+[)）]$"#, options: .regularExpression) != nil
         {

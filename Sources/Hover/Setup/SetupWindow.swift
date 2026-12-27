@@ -104,6 +104,35 @@ import SwiftUI
                     }
                 ))
         }
+        shots.append(
+            (
+                "onboarding-speech-local-only",
+                {
+                    model.mode = .onboarding; model.page = .speech; model.localVoice = .absent
+                    model.ownServer = URL(string: "http://127.0.0.1:8000/v1")
+                }
+            ))
+        shots.append(
+            (
+                "onboarding-own-server-in-use-h-shown",
+                {
+                    model.page = .vault; model.select(.h)
+                }
+            ))
+        shots.append(
+            (
+                "settings-vault-own-server",
+                {
+                    model.mode = .settings; model.tab = .vault
+                }
+            ))
+        shots.append(
+            (
+                "onboarding-h-signed-out",
+                {
+                    model.mode = .onboarding; model.ownServer = nil; model.inVault = [:]; model.elsewhere = [:]
+                }
+            ))
         // Advanced shows the menu of a running Hover; Voice and Model are rendered below.
         for tab in SetupModel.Tab.allCases where ![.advanced, .voice, .model].contains(tab) {
             shots.append(
@@ -135,6 +164,7 @@ import SwiftUI
                 else { continue }
                 try? png.write(to: dir.appendingPathComponent("\(name)-\(scheme).png"))
             }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))  // the page that goes away resets its choices: not those of the next shot
         }
         renderScrollingPages(model, to: dir)
         // The drag helper on its own (the first render of it can miss its images: rendered twice).
@@ -173,6 +203,9 @@ import SwiftUI
         }
         model.tab = .model
         host(SetupRoot(model: model), size: SetupRoot.size, name: "settings-model", to: dir)
+        model.mode = .onboarding; model.page = .vault
+        model.select(.own)
+        host(SetupRoot(model: model), size: SetupRoot.size, name: "onboarding-own-server", to: dir)
     }
 
     private static func host<Page: View>(_ page: Page, size: CGSize, name: String, to dir: URL) {

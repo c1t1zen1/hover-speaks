@@ -98,7 +98,7 @@ import Foundation
         ("edit_text", ["find": "", "part": "last_sentence", "text": ""], [#"edittext {"part":"last_sentence","text":""}"#]),
         ("edit_text", ["part": "selection", "text": "x", "x": 500, "y": 80], [#"edittext {"part":"selection","text":"x"}"#]),
         ("hotkey", ["keys": "Command+Shift+T"], ["press cmd+shift+t"]),
-        ("hotkey", ["keys": ["ctrl", "c"]], ["press ctrl+c"]),
+        ("hotkey", ["keys": ["ctrl", "c"]], [onWindows ? "press cmd+c" : "press ctrl+c"]),
         ("hotkey", ["keys": "Enter"], ["press return"]),
         ("hotkey", ["keys": "cmd space"], ["press cmd+space"]),
         ("scroll", ["x": 500, "y": 600, "direction": "down", "amount": 50], ["move 500,600", "scroll 800"]),

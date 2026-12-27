@@ -119,7 +119,7 @@ private final class ExchangeRow: NSView {
         if let shown, shown == (request, words, exchange.failed, over, width) { return }
         shown = (request, words, exchange.failed, over, width)
         title.set(request ?? "", width: width - 2 * (Self.inset + Self.pad))
-        answer.show(words ?? "", width: width - 2 * (Self.inset + Self.pad), ink: !over ? H.steel : exchange.failed ? H.alarm : nil)
+        answer.show(words ?? "", width: width - 2 * (Self.inset + Self.pad), ink: !over ? H.mist : exchange.failed ? H.alarm : nil)
     }
 
     private var words: CGFloat { ((shown?.words ?? "").isEmpty ? 0 : answer.fullHeight) + costLine }

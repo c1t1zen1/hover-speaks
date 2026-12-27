@@ -270,6 +270,24 @@ import Foundation
             "held twice, the task stops")
         check(events == ["repeatBlocked", "repeatBlocked"], "each hold is logged")
 
+        // The same spot, with the screen before each click: the steps held, once the task is done or stopped.
+        func holds(_ screens: [UInt8], on element: String = "Next button") -> [Int] {
+            var row = PointerGuard(), steps: [Int] = []
+            for (step, shade) in screens.enumerated() {
+                var click = at(900, 940, element)
+                click.view = [UInt8](repeating: shade, count: 64 * 36)
+                if row.check(click, step: step + 1, name: "click", log: log) == nil { row.record(click) } else { steps.append(step + 1) }
+            }
+            return steps
+        }
+        check(holds([0, 20, 40, 60, 80, 100, 120, 140]) == [], "eight pages of an installer, with Next at the same place")
+        check(holds([0, 0, 0, 0]) == [4], "a button that does nothing is held at the fourth click")
+        check(holds([0, 90, 0, 90], on: "Mute") == [4], "a toggle that comes back to where it was too")
+        check(holds([0, 20, 40, 60, 60, 80]) == [5], "a page that stays is held, and the next page goes on")
+        var pages = PointerGuard()
+        for _ in 0..<4 { pages.record(at(900, 940, "Next button")) }
+        check(pages.repeatNote(after: pages.actions.last) == nil, "a fourth click that was let go gets no note about a third")
+
         func again(_ first: PointerAction, _ second: PointerAction) -> Bool {
             var clicks = PointerGuard()
             clicks.record(first)
@@ -295,6 +313,35 @@ import Foundation
         for _ in 0..<2 { form.record(at(100, 100, "From")); form.record(at(400, 100, "Search")) }
         form.progressed()
         check(form.check(at(102, 101, "From"), step: 5, name: "click", log: log) == nil, "the same form for the next city, once a price is noted, is no loop")
+
+        // A text typed before each click, on result pages that look alike: the clicks held.
+        func holds(typing texts: [String], then elements: [String]) -> [Int] {
+            var search = PointerGuard(), held: [Int] = [], count = 0
+            for text in texts {
+                search.wrote(text)
+                for (i, element) in elements.enumerated() {
+                    count += 1
+                    let click = at(160 + 260 * i, 560, element)
+                    if search.check(click, step: count, name: "click", log: log) == nil { search.record(click) } else { held.append(count) }
+                }
+            }
+            return held
+        }
+        check(holds(typing: ["lemons", "eggs", "sugar", "flour", "butter"], then: ["Add button"]) == [], "Add at the same place, for each product searched")
+        check(holds(typing: ["taxi", "hotel", "34.50", "receipt"], then: ["Search mail", "Clear search"]) == [], "another word searched each time is no loop")
+        check(holds(typing: ["taxi", "Taxi", " taxi ", "taxi"], then: ["Search button"]) == [4], "the same word again is no progress")
+        check(holds(typing: ["taxi", "hotel", "taxi", "hotel", "taxi"], then: ["Search button"]) == [5], "nor are two words in turn")
+        check(holds(typing: ["", "", "", ""], then: ["Save button"]) == [4], "nor is an empty text")
+        var box = PointerGuard()
+        box.record(at(300, 400, "Newsletter checkbox"))
+        box.record(at(500, 300, "Name field"))
+        box.wrote("Camille")
+        check(held(box.check(at(300, 400, "Newsletter checkbox"), step: 4, name: "click", log: log)) != nil, "a checkbox ticked before a text is still held")
+        var long = PointerGuard()
+        for i in 0..<12 { long.record(at(50 + 70 * i, 200, "Row \(i)")) }
+        long.wrote("notes")
+        for _ in 0..<3 { long.record(at(500, 900, "Save button")) }
+        check(held(long.check(at(500, 900, "Save button"), step: 16, name: "click", log: log)) != nil, "clicks after a text count once the oldest are dropped")
 
         var tiles = PointerGuard()
         tiles.record(at(200, 300, "Photo tile"))

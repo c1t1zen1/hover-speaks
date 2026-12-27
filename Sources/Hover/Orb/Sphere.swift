@@ -27,6 +27,16 @@ struct Sphere {
     enum Ink {
         case steel, iris, red, paper
 
+        /// The light inside the glass ball (`glassLook`).
+        fileprivate var glow: SIMD3<Double> {
+            switch self {
+            case .steel: [172, 172, 186] / 255
+            case .iris: [205, 116, 255] / 255
+            case .red: [255, 118, 122] / 255
+            case .paper: [226, 226, 234] / 255
+            }
+        }
+
         /// The colour of the dots at the back and in the shade, and of the lit ones in front.
         fileprivate var shades: (SIMD3<Double>, SIMD3<Double>) {
             switch self {
@@ -59,17 +69,20 @@ struct Sphere {
     private(set) var dots: [Dot] = []
     private(set) var state = State.waiting
     var ink = Ink.steel
-    private(set) var dark = Ink.steel.shades.0, lit = Ink.steel.shades.1
+    private(set) var dark = Ink.steel.shades.0, lit = Ink.steel.shades.1, glow = Ink.steel.glow
     /// The voice, 0…1.
     var level = 0.0
     /// The user's pointer, in the units of the dots. The dots lean to it.
     var pointer: SIMD2<Double>?
+    /// What the eyes of the glass ball look at: the pointer, whoever has it.
+    var gaze: SIMD2<Double>?
     private var felt = SIMD2<Double>()
     private var touch = 0.0
-    private var time = Double.random(in: 0...9)
+    private(set) var time = Double.random(in: 0...9)
     /// Since the state began.
-    private var age = 0.0
-    private var turn = 0.0, spin = State.waiting.spin
+    private(set) var age = 0.0
+    private(set) var turn = 0.0
+    private var spin = State.waiting.spin
 
     init() {
         dots = (0..<Self.count).map { i in
@@ -81,6 +94,9 @@ struct Sphere {
             dots[i].at = aim.at; dots[i].light = aim.light
         }
     }
+
+    /// Where the pointer pulls, once it is felt.
+    var lean: SIMD2<Double>? { touch > 0.3 ? felt : nil }
 
     /// It has settled: under Reduce Motion, another frame would show nothing new.
     var isCalm: Bool { age > 1 && touch < 0.004 && pointer == nil }
@@ -122,6 +138,7 @@ struct Sphere {
         let (darkest, lightest) = ink.shades, change = 1 - exp(-dt / 0.16)
         dark += (darkest - dark) * change
         lit += (lightest - lit) * change
+        glow += (ink.glow - glow) * change
         let turns = max(1, Int((dt * 140).rounded(.up))), h = dt / Double(turns), glow = 1 - exp(-dt / 0.06)
         for i in dots.indices {
             var aim = aim(i)
@@ -270,6 +287,16 @@ struct Sphere {
 /// The sphere on screen, with room for the dots that fly past its edge.
 final class SphereView: NSView {
     var sphere = Sphere()
+    /// A ball of glass with two eyes instead of the dots.
+    var glass = false { didSet { if glass != oldValue { ball = GlassBall(); tick(0) } } }
+    private var ball = GlassBall()
+    /// What the glass ball plays while it listens and works.
+    private lazy var acts = Acts()
+    /// The user is speaking.
+    var hearing = false
+    /// The image before a jump, on its way out.
+    private let ghost = CALayer()
+    private var cuts = 0
     private let radius: CGFloat
 
     /// `size`: the sphere's own, in the middle of a view that may be larger.
@@ -277,14 +304,29 @@ final class SphereView: NSView {
         radius = size / 2
         super.init(frame: .zero)
         wantsLayer = true
+        ghost.opacity = 0
+        layer?.addSublayer(ghost)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func tick(_ dt: CGFloat) {
         sphere.tick(Double(dt))
+        let scale = window?.backingScaleFactor ?? 2
+        if glass {
+            ball.tick(sphere, Double(dt))
+            acts.tick(sphere.state, hearing: hearing, Double(dt))
+        }
+        let painted = glass ? acts.image ?? glassImage(scale: scale) : image(scale: scale)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.contents = image(scale: window?.backingScaleFactor ?? 2)
+        ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.2)
+        if glass, acts.cuts != cuts {
+            cuts = acts.cuts
+            ghost.frame = bounds
+            ghost.contents = layer?.contents
+            ghost.opacity = 1
+        }
+        layer?.contents = painted
         CATransaction.commit()
     }
 
@@ -315,6 +357,16 @@ final class SphereView: NSView {
                 }
             }
         }
+        return Self.image(pixels, side: side, space: space)
+    }
+
+    private func glassImage(scale: CGFloat) -> CGImage? {
+        let side = Int(bounds.width * scale)
+        guard side > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return Self.image(ball.paint(sphere, side: side, radius: Double(radius * scale)), side: side, space: space)
+    }
+
+    private static func image(_ pixels: [SIMD4<Float>], side: Int, space: CGColorSpace) -> CGImage? {
         var bytes = Data(count: 4 * side * side)
         bytes.withUnsafeMutableBytes { raw in
             let out = raw.bindMemory(to: UInt32.self)

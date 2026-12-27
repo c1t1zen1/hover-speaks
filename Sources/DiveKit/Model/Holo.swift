@@ -182,9 +182,12 @@ public final class HoloClient: @unchecked Sendable {
     /// The model server when this client was made.
     let server: ModelServer
     let session: URLSession
+    /// To a server on this Mac, with the same time limits.
+    let localSession: URLSession
+    private func session(for url: URL) -> URLSession { LocalOnly.isLoopback(url) ? localSession : session }
 
     /// The user's own server for `model`, if it has one here.
-    func ownBase(_ model: String) -> URL? { Self.modelServer(model) ?? server.base }
+    func ownBase(_ model: String) -> URL? { Self.modelServer(model).flatMap { server.allows($0) ? $0 : nil } ?? server.base }
 
     /// How the model that answers now counts places. While H stands in for the user's server, its grid.
     var clicks: ClickScale {
@@ -237,21 +240,27 @@ public final class HoloClient: @unchecked Sendable {
         config.httpMaximumConnectionsPerHost = 4
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         if !protocols.isEmpty { config.protocolClasses = protocols }
+        // Straight to a server on this Mac: a proxy of the network settings cannot take the request elsewhere.
+        let direct = config.copy() as! URLSessionConfiguration
+        direct.connectionProxyDictionary = [:]
         session = URLSession(configuration: config, delegate: SameServer(), delegateQueue: nil)
+        localSession = URLSession(configuration: direct, delegate: SameServer(), delegateQueue: nil)
     }
 
     /// Opens TLS connections ahead of the first real request, two at once so a call that starts while another
     /// is still streaming (a speculation left to finish, a hedge) does not pay a handshake; then ramps one up (`ramp`).
     public func warmUp(connections: Int = 2) async {
         var request = URLRequest(url: (server.base ?? URL(string: HServer.current.base)!).appendingPathComponent("models"))
+        guard server.allows(request.url), let url = request.url else { return }
         if let own = server.base {
             guard ServerAddress.problem(own) == nil else { return }
             authorize(&request, own: own)
         } else {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
+        let session = session(for: url), ready = request
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<max(1, connections) { group.addTask { [session] in _ = try? await session.data(for: request) } }
+            for _ in 0..<max(1, connections) { group.addTask { _ = try? await session.data(for: ready) } }
         }
         // Not to the user's server: llama.cpp serves whatever name it is given, and would read the whole 512 KB.
         if server.base == nil { await ramp(Self.hEndpoint) }
@@ -259,7 +268,7 @@ public final class HoloClient: @unchecked Sendable {
 
     /// Sends the 512 KB warm-up (`rampBody`) to `url` unless a large request went to its host in the last minute.
     public func ramp(_ url: URL) async {
-        guard Self.rampOn else { return }
+        guard Self.rampOn, server.allows(url), LocalOnly.allows(url) else { return }
         let host = url.host ?? ""
         let go: Bool = rampLock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
@@ -274,7 +283,7 @@ public final class HoloClient: @unchecked Sendable {
         if url == Self.hEndpoint { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") } else { authorize(&request, own: url) }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.rampBody
-        _ = try? await session.data(for: request)
+        _ = try? await session(for: url).data(for: request)
         rampLock.withLock { _ = ramping.remove(host) }
     }
 
@@ -324,7 +333,7 @@ public final class HoloClient: @unchecked Sendable {
     public func stream(_ payload: [String: Any], options: Options) -> AsyncThrowingStream<Event, Error> {
         let entered = ProcessInfo.processInfo.systemUptime
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Event.self)
-        let task = Task { [session, key, server, self] in
+        let task = Task { [key, server, self] in
             // The user's server, once a request has gone to it: a failure from then on is theirs, not H's.
             var sentTo: URL?
             var metered: Int?  // the call under way, for the task's cost
@@ -339,6 +348,7 @@ public final class HoloClient: @unchecked Sendable {
                     if onH && own != nil { body["model"] = Self.hFallbackModel }
                     let isH = onH || own == nil
                     let url = isH ? Self.hEndpoint : own!.appendingPathComponent("chat/completions")
+                    guard server.allows(url) else { throw LocalOnly.Refused() }
                     let inEurope = url.absoluteString.hasPrefix(HServer.europe.base)
                     if !isH, let problem = ServerAddress.problem(own!) {
                         throw HoloError.ownServer(status: nil, sentence: problem.sentence(own!))
@@ -363,7 +373,7 @@ public final class HoloClient: @unchecked Sendable {
                     let answer: (URLSession.AsyncBytes, URLResponse)
                     let call = CallMeter.shared.begin(model: body["model"] as? String ?? options.model, server: url)
                     do {
-                        answer = try await session.bytes(
+                        answer = try await self.session(for: url).bytes(
                             for: request,
                             delegate: MetricsDelegate(
                                 tag: options.tag, model: body["model"] as? String ?? options.model, buildMs: built))
@@ -458,7 +468,8 @@ public final class HoloClient: @unchecked Sendable {
             } catch {
                 if let metered { CallMeter.shared.end(metered, tokens: nil) }
                 if let sentTo, let failure = error as? URLError, failure.code != .cancelled {
-                    let problem: ServerProblem = failure.code == .timedOut ? .late(seconds: Int(server.timeout)) : .silent
+                    let problem: ServerProblem =
+                        failure.code == .timedOut ? .late(seconds: Int(server.timeout)) : OwnServer.isBlockedHTTP(failure) ? .blockedHTTP : .silent
                     continuation.finish(throwing: HoloError.ownServer(status: nil, sentence: problem.sentence(sentTo)))
                 } else {
                     continuation.finish(throwing: error)
@@ -478,9 +489,10 @@ public final class HoloClient: @unchecked Sendable {
 
     /// One whole (not streamed) completion, counted in the task's cost.
     func metered(_ request: URLRequest, model: String) async throws -> (Data, URLResponse) {
-        let call = CallMeter.shared.begin(model: model, server: request.url ?? Self.endpoint)
+        guard server.allows(request.url), let url = request.url else { throw LocalOnly.Refused() }
+        let call = CallMeter.shared.begin(model: model, server: url)
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session(for: url).data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 200 {
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
                 CallMeter.shared.end(call, tokens: TaskCost.Tokens(usage: json?["usage"]))

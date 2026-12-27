@@ -80,10 +80,10 @@ func checkField(_ probe: Object) throws -> Object {
     let model: String
     let client: HoloClient
     let pool: ModelPool
-    var request = ""
+    var request = "", inFront = ""
     var history = [Message]()
     var previous = [HoloClient.ToolCall]()
-    var content = ""
+    var content = "", reasoning = ""
     var evidence = TaskEvidence()
     var correction = ""
     var step = 0
@@ -112,14 +112,15 @@ func checkField(_ probe: Object) throws -> Object {
             evidence = TaskEvidence()
             correction = ""
             request = text
-            let hints = Agent.hints(for: text)
+            inFront = MapView.words(input["title"] as? String)
+            let hints = Agent.hints(for: text + inFront)
             let prompt =
                 "The user says: " + text + (hints.isEmpty ? "" : "\n(Notes: " + hints.joined(separator: " ") + ")")
             history = [.system(Agent.systemPrompt()), .user(prompt)]
         } else {
             guard !previous.isEmpty, let feedback = input["outputs"] as? [String], feedback.count == previous.count
             else { throw Failure("Missing tool results") }
-            Agent.appendRound(to: &history, content: content, calls: previous, outputs: feedback)
+            Agent.appendRound(to: &history, content: content, calls: previous, outputs: feedback, reasoning: reasoning)
             if feedback.contains(WriteEvidence.Status.matched.rawValue) {
                 evidence.record(.edited)
             } else if feedback.contains(where: { !$0.hasPrefix("OK") }) {
@@ -134,6 +135,8 @@ func checkField(_ probe: Object) throws -> Object {
                 history.append(.user("The user says: " + text))
             }
         }
+        let address = Agent.isMap(input["title"] as? String ?? "") ? Agent.addressNote((input["address"] as? String).flatMap(URL.init)) : nil
+        let screen = [input["context"] as? String ?? "Frontmost app: Browser", address].compactMap { $0 }.joined(separator: "\n")
         // record (Hover's default, `historyRecord`), drop (no record), or full: no rounds dropped, to measure what
         // dropping costs.
         let mode = input["history"] as? String ?? "record"
@@ -153,9 +156,9 @@ func checkField(_ probe: Object) throws -> Object {
         let trim = !cache || shown + 1 > 5
         if trim {
             history = Agent.observing(
-                jpeg, text: ScreenText(jpeg), context: "Frontmost app: Browser", in: history, after: 1, keep: Agent.Settings().images)
+                jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
         } else {
-            history.append(Agent.observation(jpeg, context: "Frontmost app: Browser"))
+            history.append(Agent.observation(jpeg, context: screen))
         }
         step += 1
         let enabled = input["evidence"] as? Bool == true
@@ -165,10 +168,12 @@ func checkField(_ probe: Object) throws -> Object {
                 request: request, correction: correction, step: step,
                 limit: input["turns"] as? Int ?? 10) : nil
         let context = TaskEvidence.applying(notice, to: history)
-        let schemas = HoloTools.schemas(for: request)
+        let schemas = HoloTools.schemas(for: request + inFront)
         let tools = enabled ? TaskEvidence.tools(schemas) : schemas
-        var options = ThinkingDecision.routine.options(model: model)
-        options.temperature = 0
+        // As the app does by default ("task"): no reasoning on the first step, then at every one, at the server's temperature.
+        let reasons = input["thinking"] as? Bool == true
+        var options = (reasons && step > 1 ? ThinkingDecision.forced : .routine).options(model: model)
+        if !options.thinking { options.temperature = 0 }
         options.tag = "general-bench"
         options.session = conversation  // as the app: one replica per task, so its prefix cache holds
         // Rate limits and infrastructure errors never turn into task failures.
@@ -178,18 +183,26 @@ func checkField(_ probe: Object) throws -> Object {
         let start = ProcessInfo.processInfo.systemUptime
         previous = []
         content = ""
+        reasoning = ""
         var finish = ""
         var usage: HoloClient.Usage?
-        for try await e in client.stream(messages: context, tools: tools, options: options) {
-            switch e {
-            case .toolCall(let c): previous.append(c)
-            case .content(let text): content += text
-            case .done(let end, let tokens):
-                finish = end ?? ""
-                usage = tokens
-            case .fellBack: throw Failure("Model fallback")
-            default: break
+        while true {
+            for try await e in client.stream(messages: context, tools: tools, options: options) {
+                switch e {
+                case .toolCall(let c): previous.append(c)
+                case .content(let text): content += text
+                case .reasoning(let text): if reasons { reasoning += text }
+                case .done(let end, let tokens):
+                    finish = end ?? ""
+                    usage = tokens
+                case .fellBack: throw Failure("Model fallback")
+                default: break
+                }
             }
+            guard previous.isEmpty, options.thinking, finish == "length" || content.isEmpty else { break }
+            // As the app: the reasoning took the whole reply, ask again without it.
+            options.thinking = false
+            pool.noteCall(model)
         }
         let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
         var actions = [Object]()

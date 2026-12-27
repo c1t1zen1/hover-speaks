@@ -8,6 +8,11 @@ final class FollowUpTests: XCTestCase {
         XCTAssertFalse(Agent.followsUp(endedAt: nil, now: 1_010), "nothing before it, or a task stopped partway")
     }
 
+    func testAReplyTypedUnderAnAnswerFollowsItHoweverLate() {
+        XCTAssertTrue(Agent.followsUp(endedAt: 1_000, now: 1_000 + 10 * Agent.followUpWindow, replying: true))
+        XCTAssertFalse(Agent.followsUp(endedAt: nil, now: 1_010, replying: true), "nothing to go on with")
+    }
+
     /// A question, then an action on its answer: a week of meetings is on screen, and only the answer says which one "it" is.
     @MainActor
     func testMoveItReachesHoloWithTheAnswerThatSaysWhatItIs() async {

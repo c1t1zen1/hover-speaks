@@ -18,11 +18,15 @@ private final class Paragraph: NSTextField {
     }
 }
 
-/// An answer as it is written, with its cross.
+/// An answer as it is written, with its cross. After a typed request, a bead by its lower edge lets a reply fall from it.
 final class ReplyPage: DropPage {
     private static let left: CGFloat = 16, right: CGFloat = 38, top: CGFloat = 12, lines: CGFloat = 8
     let answer = AnswerPage()
     let cross = CloseCross()
+    /// The user can go on from here with the keyboard, and is not doing so yet.
+    var replies = false { didSet { if replies != oldValue { dirty = true } } }
+    var replying = false
+    private let reply = Bud()
     /// The last word is on screen.
     var onWritten: (() -> Void)?
     /// What a press does, for those who cannot click it.
@@ -30,12 +34,13 @@ final class ReplyPage: DropPage {
     private var text = "", complete = false, width: CGFloat = 0, dirty = false, told = false
     private let footnote = NSTextField(labelWithString: "")
 
-    init(onClose: @escaping () -> Void) {
+    init(onClose: @escaping () -> Void, onReply: @escaping () -> Void) {
         super.init(frame: .zero)
-        addSubview(answer); addSubview(cross); addSubview(footnote)
+        for view in [answer, cross, footnote] as [NSView] { addSubview(view) }
         footnote.font = H.sans(11, 450); footnote.textColor = H.steel; footnote.isHidden = true
         answer.setFrameOrigin(NSPoint(x: Self.left, y: Self.top))
         cross.action = onClose
+        reply.action = onReply
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -55,19 +60,22 @@ final class ReplyPage: DropPage {
         let written = answer.written
         let foot: CGFloat = footnote.isHidden ? 0 : 18
         let wide = max(written.width, footnote.isHidden ? 0 : footnote.frame.width)
-        let size = NSSize(width: max(64, wide + Self.left + Self.right), height: written.height + foot + 2 * Self.top)
+        let size = NSSize(
+            width: max(replies ? reply.wide + 20 : 64, wide + Self.left + Self.right), height: written.height + foot + 2 * Self.top)
         footnote.setFrameOrigin(NSPoint(x: Self.left - 2, y: Self.top + written.height + 3))
-        cross.setFrameOrigin(NSPoint(x: size.width - 9 - cross.frame.width, y: cross.frame.minY))
+        cross.setFrameOrigin(NSPoint(x: size.width - 9 - CloseCross.side, y: cross.frame.minY))
         return size
     }
     override var folded: CGFloat? { Self.lines * AnswerPage.line + 2 * Self.top }
     override var showsEnd: Bool { true }
     override var isDone: Bool { !dirty && answer.isWritten }
+    override var bud: Bud? { reply }
     /// The cross stays on the first line shown, at the right edge of the drop.
     override func scrolled(to y: CGFloat) { cross.setFrameOrigin(NSPoint(x: cross.frame.minX, y: y + Self.top)) }
     override func hurry() { if complete, !dirty { answer.finish() } }
     override func tick(_ dt: CGFloat) -> Bool {
         let writes = answer.tick(dt)
+        reply.offered = replies && !replying && isDone
         if isDone, !told {
             told = true
             // Not from inside a frame: it may open the field.
@@ -77,6 +85,55 @@ final class ReplyPage: DropPage {
     }
     override func target(_ p: NSPoint) -> NSView? { cross.frame.insetBy(dx: -4, dy: -4).contains(p) ? cross : nil }
     override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
+}
+
+/// Where the user goes on from an answer: a small drop under it, as wide as its words.
+final class FieldPage: DropPage {
+    private static let pad: CGFloat = 4, least: CGFloat = 150
+    let field = RequestField("Reply to Hover")
+    /// "Reply" fell with the drop; the rest of the placeholder comes as it widens.
+    private let word: NSTextField, rest: NSTextField
+
+    init() {
+        let word = Phrases.shown("Reply"), all = Phrases.shown("Reply to Hover")
+        self.word = Bud.label(word)
+        rest = Bud.label(all.hasPrefix(word) ? String(all.dropFirst(word.count)).trimmingCharacters(in: .whitespaces) : "")
+        super.init(frame: .zero)
+        for view in [self.word, rest, field] as [NSView] { addSubview(view) }
+        field.keepsWords = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func fit(width: CGFloat, room: CGFloat) -> NSSize {
+        let most = width - 2 * Self.pad, height = RequestField.height + field.extra(width: most)
+        // Some room ahead of the caret: the next letter does not wait for the drop to widen.
+        let words = field.isEmpty ? word.fittingSize.width + rest.fittingSize.width + 28 : field.natural + 22
+        let size = NSSize(width: min(most, max(Self.least, words)), height: height)
+        field.frame = NSRect(origin: NSPoint(x: Self.pad, y: Self.pad), size: size)
+        return NSSize(width: size.width + 2 * Self.pad, height: height + 2 * Self.pad)
+    }
+    override func tick(_ dt: CGFloat) -> Bool {
+        let moves = field.tick(dt, typing: true, open: true)
+        field.arrange(typing: true)
+        return moves
+    }
+    override func blink(_ dt: CGFloat) { _ = tick(dt) }
+    override func placed(in size: NSSize) {
+        word.sizeToFit(); rest.sizeToFit()
+        let narrow = word.frame.width + 2 * Bud.inset, open = ramp(size.width, narrow + 6, narrow + 44)
+        word.setFrameOrigin(NSPoint(x: Bud.inset - 2, y: (size.height - word.frame.height) / 2))
+        rest.setFrameOrigin(NSPoint(x: word.frame.maxX, y: word.frame.minY))
+        // Opened with no pointer on the bead, the drop starts smaller than the word.
+        let fits = ramp(size.width, narrow - 24, narrow - 6) * ramp(size.height, 16, 26)
+        word.alphaValue = field.isEmpty ? mix(1, 0.7, open) * fits : 0
+        // Not before all of it fits.
+        let whole = rest.frame.maxX + Bud.inset
+        rest.alphaValue = field.isEmpty ? 0.7 * ramp(size.width, whole - 16, whole) : 0
+        field.alphaValue = open
+    }
+    override func target(_ p: NSPoint) -> NSView? {
+        field.target(NSPoint(x: p.x - field.frame.minX, y: p.y - field.frame.minY), typing: true)
+    }
 }
 
 /// Why a task stopped or failed.
@@ -90,7 +147,7 @@ final class CardPage: DropPage {
         self.title = Paragraph(title, H.sans(13.5, 600), H.paper)
         self.body = Paragraph(body, H.sans(13, 450), H.limestone)
         super.init(frame: .zero)
-        let (symbol, ink) = kind == .stopped ? ("hand.raised.fill", H.steel) : ("exclamationmark.triangle.fill", H.alarm)
+        let (symbol, ink) = kind == .stopped ? ("hand.raised.fill", H.mist) : ("exclamationmark.triangle.fill", H.alarm)
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
         icon.contentTintColor = ink
@@ -119,7 +176,7 @@ final class QuestionPage: DropPage {
 
     init(_ question: UserAsk.Question, answered: @escaping (Bool) -> Void) {
         text = Paragraph(question.text, H.sans(13, 500), H.paper)
-        detail = Paragraph(question.detail, H.sans(12, 450), H.steel)
+        detail = Paragraph(question.detail, H.sans(12, 450), H.mist)
         cancel = ChipButton(question.french ? "Annuler" : "Cancel") { answered(false) }
         accept = ChipButton(question.french ? "Oui" : "Yes", filled: true) { answered(true) }
         super.init(frame: .zero)

@@ -56,6 +56,7 @@ import Foundation
     private static func inFrench(_ left: LeftAlone) -> Bool { SpokenLanguage.of(left.words).map { $0 == "fr" } ?? french }
 
     nonisolated static func inFrench(_ english: String) -> String {
+        let english = localWords(english)
         if let exact = sentences[english] { return exact }
         if let notes = english.range(of: Notebook.partial) {
             return inFrench(String(english[..<notes.lowerBound])) + " Voici ce que j’avais trouvé :\n" + english[notes.upperBound...]
@@ -70,13 +71,15 @@ import Foundation
         return english
     }
 
-    private nonisolated static let sentences: [String: String] = [
+    private nonisolated static let sentences = Dictionary(written.map { (localWords($0.key), localWords($0.value)) }, uniquingKeysWith: { a, _ in a })
+    private nonisolated static let written: [String: String] = [
         "Watching": "Je surveille", Watch.hidden: "Laissez un coin de la fenêtre visible, pour que je puisse la surveiller",
         "Reacting": "Je réagis à ce qui bouge",
         "Working": "Je m’en occupe", "Waiting for you": "J’ai besoin de vous", "Hearing you…": "Je vous écoute…", "talk to steer": "parlez pour me guider",
         "paused": "en pause", "Cancel": "Annuler", "Now": "Maintenant", "Paste": "Coller", "Run once": "Exécuter une fois",
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
         "Paste a secret?": "Coller un secret ?", "Review background action": "Vérifier l’action en arrière-plan", "Reply to Hover": "Répondre à Hover",
+        "Reply": "Répondre",
         Agent.forgotten: "D’accord, j’ai oublié notre conversation. Que faut-il faire ?",
         "Stopped": "Arrêté", "Paused": "En pause", "Hit a snag": "Ça a coincé", "Couldn't finish": "Je n’ai pas pu finir",
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
@@ -126,6 +129,8 @@ import Foundation
         "H’s server took too long to answer. Try again in a moment.":
             "Le serveur de H a mis trop de temps à répondre. Réessayez dans un instant.",
         Agent.slowModel: "Le serveur de H est lent à répondre…", Agent.busyModel: "Holo est très demandé, je réessaie…",
+        "macOS blocks http to a domain name. Use https, or the server’s IP address.":
+            "macOS bloque http vers un nom de domaine. Utilisez https, ou l’adresse IP du serveur.",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",
         "Open the Vault and sign in with H to continue.": "Ouvrez le Vault et connectez-vous avec H pour continuer.",
         "Accessibility is off for Hover. Turn it on in System Settings › Privacy & Security › Accessibility.":

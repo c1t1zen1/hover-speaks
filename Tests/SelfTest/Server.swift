@@ -294,9 +294,10 @@ private func serverChoiceChecks() async {
             task.fallbackForbidden && asked == ["127.0.0.1"] && said.hasPrefix("Your model server at 127.0.0.1:\(port) "),
             "taken back, H is not asked: \(asked), \(said)")
     }
-    let patient = ModelServer(base: URL(string: "http://127.0.0.1:8086/v1")!, timeout: 300)
+    let patient = ModelServer(base: URL(string: "http://127.0.0.1:8086/v1")!, timeout: 900)
+    let waiting = HoloClient(apiKey: "hk-test", server: patient)
     check(
-        HoloClient(apiKey: "hk-test", server: patient).session.configuration.timeoutIntervalForRequest == 300
+        waiting.session.configuration.timeoutIntervalForRequest == 900 && waiting.localSession.configuration.timeoutIntervalForRequest == 900
             && HoloClient(apiKey: "hk-test", server: ModelServer()).session.configuration.timeoutIntervalForRequest == 60,
         "a slow server of the user's own gets its time")
 

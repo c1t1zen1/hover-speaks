@@ -1,6 +1,6 @@
 # Developing Hover Speaks
 
-[Hover Speaks](../README.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
+[Hover Speaks](../README.md) · [Windows](windows.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
 
 ## Build from source
 
@@ -200,6 +200,22 @@ Where the tools help, a run takes 1 or 2 calls, against 33 to 36 without them. I
 45 obstacles on `runner` (2 runs each), and the right code for `export` in 3 or 4 calls. The pages were made for this bench, and
 the tools were improved on all but `gauge`: other pages will do worse.
 
+### Google Maps and Google Earth
+
+```bash
+bench/general/live.sh --build-only                # the prompt, the notes and the tools of the app
+node bench/maps/run.mjs                           # 22 tasks
+node bench/maps/run.mjs --holdout                 # 11 more
+node bench/maps/run.mjs --only earth --rounds 3
+```
+
+Real Holo on the real sites, in a Chrome without a window and without an account. A run is judged by the address of the page at the end,
+which says what is shown, and by the list of pins for a map of one's own. The app itself is not tested. The sites change, and Holo
+does not always answer the same: a run or two more or less means nothing.
+
+27 December 2026, one run of each task: 20 of 22, and 11 of 11 on the others. Before the notes on addresses, 8 of the first 12 tasks passed,
+in twice as many steps. The words about pins and about the side something is seen from were changed after a look at the 11.
+
 ### Background tasks and hands-free speech
 
 ```bash
@@ -273,6 +289,9 @@ screen content and server load.
 - **Several moves per call.** `press_keys` lets Holo send its next 3–4 moves at once in a keyboard game.
 - **Light context.** Earlier screenshots stay in context at 480 px: three full frames took 927 ms to a decision,
   the current frame plus two small ones 590 ms, as fast as one frame.
+- **Sharp screenshots.** The current one is up to 1920 px wide; a smaller screen is sent at one pixel per point. In a copy of
+  the night bench, a 2560 × 1440 screen went from 58% of runs finished at 1120 px to 76%, and a 1512 × 982 one from 67% to 77%
+  (47 tasks, 364 runs each). A step takes 0.1–0.2 s longer, a finished task no longer.
 - **One memory for long tasks.** The history is the only one, and it gets lighter with age (`WorkingMemory.swift`). The text of
   each earlier screenshot, read on this Mac, is written beside it: whole for a new page, only what came and went for a
   screen seen before. It stays when the screenshot goes. Past 40 steps (or 40,000 characters of screen text) the older

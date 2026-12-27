@@ -567,6 +567,11 @@ public enum InkEvent: Sendable {
         }
         clipboard.settleClick()
         switch command {
+        case .type, .typeReplacing, .typeAppending, .press:
+            if let why = Self.outOfReach(NSWorkspace.shared.frontmostApplication) { throw InputError(why) }
+        default: break
+        }
+        switch command {
         case .open(let name):
             focus = nil
             return try await AppLauncher.open(name)
@@ -602,8 +607,12 @@ public enum InkEvent: Sendable {
             }
             // The user's own tab stays as it was: the first address of a task opens a new tab.
             if !openedTab, Preferences.reuseTabs, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
-                // Unless Holo has just opened one itself.
-                openedTab = await Task.detached(priority: .userInitiated) { BrowserTabs.page(in: pid).map(BrowserTabs.isBlank) ?? false }.value
+                // Unless Holo has just opened one itself, or to turn the map in front.
+                openedTab =
+                    await Task.detached(priority: .userInitiated) {
+                        let page = BrowserTabs.page(in: pid)
+                        return page.map(BrowserTabs.isBlank) ?? false || MapView.replaces(page, with: address)
+                    }.value
             }
             if !openedTab { try await input.press(["cmd", "t"]); openedTab = true; try? await Task.sleep(nanoseconds: 120_000_000) }
             let browser = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -781,6 +790,16 @@ public enum InkEvent: Sendable {
         return unseen(to).map { "Not dragged, because of where it ends. " + $0 }
     }
 
+    /// Why Hover can do nothing in an app: on Windows, what runs as administrator takes neither its clicks nor its keys, and says nothing.
+    private static func outOfReach(_ app: NSRunningApplication?) -> String? {
+        #if os(Windows)
+            guard let app, app.outranksHover else { return nil }
+            return "\(app.localizedName ?? "This app") runs as administrator, so Windows does not let you act in it. Tell the user to do this part."
+        #else
+            return nil
+        #endif
+    }
+
     private func refuseOwnWindow(at p: CGPoint) throws {
         if let why = unseen(at: p) { throw InputError(why) }
     }
@@ -804,6 +823,7 @@ public enum InkEvent: Sendable {
             // The Dock's window, or a notification's, covers the whole screen: it counts only where it shows something.
             if info[kCGWindowLayer as String] as? Int ?? 0 > 0, AXTarget.owner(at: p) != pid { continue }
             guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+            if let why = Self.outOfReach(app) { return why }
             if HiddenApps.hides(app.bundleIdentifier) {
                 return
                     "That point is covered by \(app.localizedName ?? "an app") that the user keeps hidden from you. Choose another point, or open the app you need."

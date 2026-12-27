@@ -59,6 +59,8 @@ Select **Speech** in the Hover or Dock menu to change the transcription engine.
 | Parakeet | Stays on this Mac | Choose **On this Mac** and download the model (483 MB). No account or key. |
 | Whisper large-v3 | Your GPU endpoint | [Set the server address](#gpu-whisper). |
 
+While Hover runs on [a model server on this Mac](models.md#where-your-data-goes), ElevenLabs, Gradium and a Whisper on another machine are off.
+
 Without a cloud connection or a custom endpoint, Parakeet transcribes on the Mac once it is downloaded.
 The selected Holo model still receives the request text and relevant screen information.
 The Vault's **Check** reports the region for Gradium. By default Gradium takes the nearest one, in Europe or in the

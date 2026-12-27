@@ -6,6 +6,8 @@ import DiveKit
 final class AnswerPage: NSView {
     static let line: CGFloat = 20
     private static let gap: CGFloat = 8, indent: CGFloat = 16, size: CGFloat = 13.5
+    /// Between two columns of a table, and above and under each of its rows.
+    private static let gutter: CGFloat = 18, pad: CGFloat = 5
     /// A word takes this long to appear, and the next one waits this long, a little more after a stop.
     private static let fade: CGFloat = 0.22, beat: CGFloat = 0.045, pause: CGFloat = 0.09
 
@@ -19,6 +21,9 @@ final class AnswerPage: NSView {
     private struct Word { var row: Int; var range: NSRange; var x: CGFloat, end: CGFloat; var stops: Bool }
     private var rows: [Row] = []
     private var words: [Word] = []
+    /// The line above a row of a table comes with the first word of the row.
+    private struct Rule { var y: CGFloat, width: CGFloat; var first: Int; var strong: Bool }
+    private var rules: [Rule] = []
     /// How long each word has been there.
     private var ages: [CGFloat] = []
     private var due: CGFloat = 0
@@ -32,12 +37,12 @@ final class AnswerPage: NSView {
     /// The last word is on its way in.
     var isWritten: Bool { complete && ages.count >= words.count }
     var wordCount: Int { words.count }
-    var fullHeight: CGFloat { rows.last.map { $0.y + Self.line } ?? 0 }
+    private(set) var fullHeight: CGFloat = 0
     private var lastRow: Int { words.indices.contains(ages.count - 1) ? words[ages.count - 1].row : 0 }
     /// The size of what is written so far.
     var written: NSSize {
         guard !rows.isEmpty else { return NSSize(width: 0, height: Self.line) }
-        return NSSize(width: ceil(rows[...lastRow].map { $0.x + $0.width }.max() ?? 0), height: rows[lastRow].y + Self.line)
+        return NSSize(width: ceil(rows[...lastRow].map { $0.x + $0.width }.max() ?? 0), height: (rows[...lastRow].map(\.y).max() ?? 0) + Self.line)
     }
 
     /// `text` may be the start of an answer that is still coming: its last word waits for the rest of it.
@@ -92,27 +97,97 @@ final class AnswerPage: NSView {
     // MARK: layout
 
     private func lay(_ lines: [AnswerMarkdown.Line], width: CGFloat, ink: NSColor?) {
-        rows = []; words = []
-        plain = lines.map { ($0.marker.map { $0 + " " } ?? "") + $0.runs.map(\.text).joined() }.joined(separator: "\n")
+        rows = []; words = []; rules = []
+        plain = lines.flatMap { $0.table?.list ?? [$0] }.map { ($0.marker.map { $0 + " " } ?? "") + $0.runs.map(\.text).joined() }.joined(separator: "\n")
         var y: CGFloat = 0
-        for line in lines {
+        func put(_ line: AnswerMarkdown.Line) {
             if line.gap, y > 0 { y += Self.gap }
-            let text = NSMutableAttributedString()
-            for run in line.runs { text.append(NSAttributedString(string: run.text, attributes: Self.style(run, title: line.title, ink: ink))) }
+            if let table = line.table {
+                if let end = lay(table, y: y, width: width, ink: ink) { y = end } else { table.list.forEach(put) }
+                return
+            }
+            let text = Self.text(line.runs, title: line.title, ink: ink)
             let marker = line.marker.map { NSAttributedString(string: $0, attributes: [.font: H.sans(Self.size, 500), .foregroundColor: H.iris200]) }
             let x = CGFloat(line.level) * Self.indent + (marker.map(Self.room) ?? 0)
-            let typesetter = CTTypesetterCreateWithAttributedString(text)
-            var from = 0
-            while from < text.length {
-                let whole = (text.string as NSString).rangeOfComposedCharacterSequences(
-                    for: NSRange(location: from, length: max(1, CTTypesetterSuggestLineBreak(typesetter, from, Double(width - x)))))
-                add(text.attributedSubstring(from: whole), x: x, y: y, marker: from == 0 ? marker : nil)
-                from = whole.upperBound
+            for (i, part) in Self.wrap(text, width - x).enumerated() {
+                add(part, x: x, y: y, marker: i == 0 ? marker : nil)
                 y += Self.line
             }
         }
+        lines.forEach(put)
+        fullHeight = (rows.map(\.y).max() ?? -Self.line) + Self.line
         setFrameSize(NSSize(width: width + 16, height: max(Self.line, fullHeight)))
         needsDisplay = true
+    }
+
+    /// The end of a table that starts at `y`, or nil if its columns do not fit.
+    private func lay(_ table: AnswerMarkdown.Table, y top: CGFloat, width: CGFloat, ink: NSColor?) -> CGFloat? {
+        let header = table.header.isEmpty ? [] : [table.header.map { Self.text($0, title: true, ink: ink) }]
+        let cells = header + table.rows.map { $0.map { Self.text($0, title: false, ink: ink) } }
+        // What each column needs for its longest word, and to stay on one line.
+        let least = table.sides.indices.map { i in cells.map { Self.widest($0[i], .whitespacesAndNewlines) }.max() ?? 0 }
+        let most = table.sides.indices.map { i in cells.map { Self.widest($0[i], .newlines) }.max() ?? 0 }
+        let room = width - CGFloat(table.sides.count - 1) * Self.gutter
+        let tight = least.reduce(0, +), loose = most.reduce(0, +)
+        guard tight <= room else { return nil }
+        let share = loose > room ? (room - tight) / (loose - tight) : 1
+        let columns = zip(least, most).map { floor(mix($0, $1, share)) }
+        let whole = columns.reduce(0, +) + width - room
+        var y = top
+        for (i, row) in cells.enumerated() {
+            if i > 0 {
+                y += Self.pad
+                rules.append(Rule(y: y, width: whole, first: words.count, strong: i == header.count))
+                y += Self.pad
+            }
+            var x: CGFloat = 0, tall = 1
+            for (k, cell) in row.enumerated() {
+                let parts = Self.wrap(cell, columns[k])
+                for (n, part) in parts.enumerated() {
+                    let spare = columns[k] - Self.widest(part, .newlines)
+                    let shift = table.sides[k] == .left ? 0 : table.sides[k] == .right ? spare : spare / 2
+                    add(part, x: x + max(0, shift), y: y + CGFloat(n) * Self.line, marker: nil)
+                    // The bubble takes the width of the table from its first word.
+                    rows[rows.count - 1].width = whole - rows[rows.count - 1].x
+                }
+                tall = max(tall, parts.count)
+                x += columns[k] + Self.gutter
+            }
+            y += CGFloat(tall) * Self.line
+        }
+        return y
+    }
+
+    private static func text(_ runs: [AnswerMarkdown.Run], title: Bool, ink: NSColor?) -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        for run in runs { text.append(NSAttributedString(string: run.text, attributes: style(run, title: title, ink: ink))) }
+        return text
+    }
+
+    private static func wrap(_ text: NSAttributedString, _ width: CGFloat) -> [NSAttributedString] {
+        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        var parts: [NSAttributedString] = [], from = 0
+        while from < text.length {
+            let whole = (text.string as NSString).rangeOfComposedCharacterSequences(
+                for: NSRange(location: from, length: max(1, CTTypesetterSuggestLineBreak(typesetter, from, Double(width)))))
+            parts.append(text.attributedSubstring(from: whole))
+            from = whole.upperBound
+        }
+        return parts
+    }
+
+    /// The width of the longest piece between two `breaks`.
+    private static func widest(_ text: NSAttributedString, _ breaks: CharacterSet) -> CGFloat {
+        let all = text.string as NSString
+        var widest: CGFloat = 0, from = 0
+        while from < all.length {
+            let next = all.rangeOfCharacter(from: breaks, range: NSRange(location: from, length: all.length - from)).location
+            let end = next == NSNotFound ? all.length : next
+            let line = CTLineCreateWithAttributedString(text.attributedSubstring(from: NSRange(location: from, length: end - from)))
+            widest = max(widest, ceil(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)))
+            from = end + 1
+        }
+        return widest
     }
 
     private func add(_ text: NSAttributedString, x: CGFloat, y: CGFloat, marker: NSAttributedString?) {
@@ -121,7 +196,7 @@ final class AnswerPage: NSView {
         let first = words.count
         var end = 0
         while end < all.length {
-            var next = all.rangeOfCharacter(from: .whitespaces, range: NSRange(location: end, length: all.length - end)).location
+            var next = all.rangeOfCharacter(from: .whitespacesAndNewlines, range: NSRange(location: end, length: all.length - end)).location
             next = next == NSNotFound ? all.length : next
             let range = NSRange(location: end, length: next - end)
             if range.length > 0 {
@@ -159,6 +234,10 @@ final class AnswerPage: NSView {
         let baseline = ((Self.line + base.ascender + base.descender) / 2).rounded()
         func put(_ text: NSAttributedString, x: CGFloat, y: CGFloat) {
             text.draw(with: NSRect(x: x, y: y + baseline, width: 0, height: 0), options: [])
+        }
+        for rule in rules where rule.first < ages.count {
+            context.setFillColor(H.paper.withAlphaComponent((rule.strong ? 0.28 : 0.1) * ramp(ages[rule.first], 0, Self.fade)).cgColor)
+            context.fill(CGRect(x: 0, y: rule.y - 0.5, width: rule.width, height: 1))
         }
         for (i, row) in rows.enumerated() where row.first < ages.count && dirtyRect.intersects(NSRect(x: 0, y: row.y, width: bounds.width, height: Self.line)) {
             let end = i + 1 < rows.count ? rows[i + 1].first : words.count

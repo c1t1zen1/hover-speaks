@@ -45,7 +45,13 @@ public enum Vault {
             .appendingPathComponent("vault.json"),
         sealing: MacSeal.available)
     /// The Vault is read inside the app bundle only.
-    static var enabled: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app" }
+    static var enabled: Bool {
+        #if os(Windows)
+            return Bundle.main.executableURL?.lastPathComponent.lowercased() == "hover.exe"
+        #else
+            return Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
+        #endif
+    }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: String]?
@@ -102,6 +108,7 @@ public enum Vault {
     public static func check(_ name: String, value: String) async -> Check {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return .refused("Empty") }
+        guard !LocalOnly.on else { return .unreachable("Not checked: everything stays on this Mac") }
         var request: URLRequest
         switch name {
         case "HOLO_API_KEY":

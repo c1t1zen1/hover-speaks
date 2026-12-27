@@ -14,7 +14,11 @@ public struct ModelServer: Sendable, Equatable {
     /// How long their server may take before its first words.
     public var timeout: TimeInterval
 
-    public init(base: URL? = nil, model: String? = nil, fallbackToH: Bool = false, timeout: TimeInterval = 120) {
+    /// The time a server gets when the user set none (`ownServerTimeout`): a large model on a laptop can take minutes to load and
+    /// to read its first screen.
+    public static let patience: TimeInterval = 300
+
+    public init(base: URL? = nil, model: String? = nil, fallbackToH: Bool = false, timeout: TimeInterval = Self.patience) {
         self.base = base
         self.model = model
         self.fallbackToH = fallbackToH
@@ -23,7 +27,14 @@ public struct ModelServer: Sendable, Equatable {
 
     public var isOwn: Bool { base != nil }
 
-    /// The time limit of a short check. `onH`: what H gets, unchanged. The user's server gets a quarter of its own limit (30 s
+    /// Their server is on this Mac and H may not stand in for it: nothing leaves the Mac (`LocalOnly`).
+    public var staysHere: Bool { !fallbackToH && base.map(LocalOnly.isLoopback) == true }
+
+    /// Whether a client of this server may open a connection to `url`. A task finishes on the server it began with, so its
+    /// client asks this, not the settings.
+    func allows(_ url: URL?) -> Bool { !staysHere || url.map(LocalOnly.isLoopback) == true }
+
+    /// The time limit of a short check. `onH`: what H gets, unchanged. The user's server gets a quarter of its own limit (75 s
     /// by default): it may run on a small machine, one request at a time.
     public func limit(_ onH: TimeInterval) -> TimeInterval { isOwn ? max(onH, min(max(timeout / 4, 10), timeout)) : onH }
 
@@ -107,7 +118,7 @@ public enum ServerAddress {
 }
 
 public enum ServerProblem: Sendable, Equatable {
-    case silent, late(seconds: Int), refusedKey, missing, serverError(Int), refused(Int, String), insecure, badAddress
+    case silent, late(seconds: Int), refusedKey, missing, serverError(Int), refused(Int, String), insecure, blockedHTTP, badAddress
 
     public static func of(status: Int, message: String) -> ServerProblem {
         switch status {
@@ -128,6 +139,7 @@ public enum ServerProblem: Sendable, Equatable {
         case .serverError(let status): "\(server) had an error (\(status))."
         case .refused(let status, let message): "\(server) refused the request (\(status)): \(message)"
         case .insecure: "\(server) uses http. Hover only does that on this Mac or your network: use https."
+        case .blockedHTTP: OwnServer.blockedHTTP
         case .badAddress: "Your model server’s address is not valid. Check it in Settings, Model."
         }
     }

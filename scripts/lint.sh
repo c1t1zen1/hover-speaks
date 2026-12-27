@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ruff() { if command -v uvx >/dev/null; then uvx ruff@0.14.0 "$@"; else pipx run ruff==0.14.0 "$@"; fi; }
-prettier() { (cd bench/general && npx --yes prettier@3.6.2 "$@" '*.mjs' 'ui/*.mjs' '*.d.ts'); }
+prettier() { (cd bench/general && npx --yes prettier@3.6.2 --config .prettierrc.json "$@" '*.mjs' 'ui/*.mjs' '*.d.ts' '../maps/*.mjs'); }
 swift_files() { git ls-files -z '*.swift'; }
 python_files() { git ls-files -z '*.py'; }
 if [[ "${1:-}" == --fix ]]; then

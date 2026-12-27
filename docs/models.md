@@ -7,7 +7,7 @@ Choose who runs the model in Settings, Model:
 | Choice | What it is | Where requests and screenshots go |
 | --- | --- | --- |
 | H Models | The default. Holo 4 through the [H Models API](https://platform.hcompany.ai/settings/api-keys), signed in with H | H |
-| On this Mac or your network | An OpenAI-compatible server you run (llama.cpp, vLLM, LM Studio) | That server only |
+| On this Mac or your network | An OpenAI-compatible server you run (llama.cpp, vLLM, LM Studio, MLX, Ollama) | That server only |
 | Another provider | An OpenAI-style address with a key | That provider only |
 
 Press Test, then Use. A change applies from your next request; a task under way finishes on the server it began with.
@@ -44,14 +44,44 @@ always uses that scale. A server that shrinks pictures before the model sees the
 - **Failures.** A request that fails on your server fails, and Hover says why. Nothing goes to H, unless you turn on
   "Use H when my server does not answer (sends your screen to H)". Then, when your server does not answer or replies 404 or 5xx,
   requests and screenshots go to H with `holo4-27b-hover` (`hFallbackModel`) for a minute. This needs your H account.
-- **Time.** Your server has 120 seconds to start answering (`ownServerTimeout`); Hover says it is waiting.
+- **Time.** Your server has 300 seconds to start answering (`ownServerTimeout`); Hover says it is waiting.
 
-The same settings from a terminal, then relaunch Hover:
+### Where your data goes
+
+| Address | What Hover sends |
+| --- | --- |
+| This Mac: `127.0.0.1`, `localhost` or `::1` | **Nothing leaves this Mac** |
+| Any other machine | Your words, screen images and screen text go to that machine, and nothing to H. Over `http`, they are not encrypted |
+
+This table holds while "Use H when my server does not answer" is off, as it is by default. With it on, Hover can call H,
+and the services listed below stay open.
+
+macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine.
+
+With a server on this Mac, Hover closes everything else it could send:
+
+- no call to H: no model, sign-in or key check;
+- no ElevenLabs or Gradium, even if they are connected: your voice is transcribed by [the model on this Mac](speech.md#on-this-mac);
+- no address read by [a tool Holo made](../README.md#reference);
+- no automatic update check. Hover Speaks has none anyway, unless you build it with an update feed of your own.
+
+Requests to the server ignore the proxy of the network settings, and Hover does not follow a redirection to another machine.
+
+Three things stay outside of this:
+
+- the websites and apps Hover uses for you are online as usual;
+- the voice model is downloaded once from Hugging Face, when you choose **Download**;
+- Hover cannot see what your server does. An address on this Mac that leads elsewhere (an SSH tunnel, a cloud model in
+  Ollama) sends your data there.
+
+### From Terminal
+
+The same settings, then relaunch Hover:
 
 ```bash
 defaults write com.c1t1zen.hoverspeaks baseURL http://127.0.0.1:8080/v1
 defaults write com.c1t1zen.hoverspeaks model my-model
-defaults write com.c1t1zen.hoverspeaks ownServerTimeout -int 300
+defaults write com.c1t1zen.hoverspeaks ownServerTimeout -int 600
 defaults write com.c1t1zen.hoverspeaks fallbackToH -bool YES
 ```
 
@@ -80,7 +110,7 @@ Short calls run beside a task. They go to the same model server as the task: H, 
 
 On your own server, Hover asks for the token probabilities (`logprobs`), and finds out once whether the server gives them. If it does
 not, Hover asks for a one-word answer. A bare word cannot show how sure the model is, so it never approves an action: you are asked.
-Each check has longer than on H (30 seconds by default). With no usable answer, Hover takes the safe side: it asks you before an
+Each check has longer than on H (a quarter of `ownServerTimeout`: 75 seconds by default). With no usable answer, Hover takes the safe side: it asks you before an
 action, and leaves a sentence heard hands-free alone and says so. Words typed or said during a task then follow simple word rules.
 
 With "Use H when my server does not answer" on, the steps of a task, the check of an action and the other checks that use a tool
