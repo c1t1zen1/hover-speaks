@@ -152,6 +152,7 @@ private final class HandView: LayerView {
         }
         // The tip of the arrow in its image.
         glass.frame = CGRect(x: -0.18 * H.Pointer.glass, y: -0.84 * H.Pointer.glass, width: H.Pointer.glass, height: H.Pointer.glass)
+        glass.isHidden = true  // until `dress` has its images: with the ring they are never read, and `tick` has none to turn
         arrow.addSublayer(drawn); arrow.addSublayer(glass)
         arrow.shadowOpacity = 0.35; arrow.shadowRadius = 3; arrow.shadowOffset = CGSize(width: 0, height: -4)
         arrow.opacity = 0

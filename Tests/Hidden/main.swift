@@ -274,6 +274,7 @@ case "firefox":
         "org.mozilla.firefox", open: { sh("\(run) '\($0)' >/dev/null 2>&1 &") }, openPrivate: { sh("\(run) --private-window '\($0)' >/dev/null 2>&1 &") })
 case "guardrails":
     await questionDrop()
+    pointerLooks()
     await guardrails()
 default: await notifications()
 }
