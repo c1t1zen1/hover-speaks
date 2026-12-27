@@ -16,9 +16,10 @@ public struct Frame: Sendable {
     }
 
     public func point(_ x: Double, _ y: Double) -> CGPoint {
-        CGPoint(
-            x: bounds.minX + min(bounds.width - 1, bounds.width * x / 1000),
-            y: bounds.minY + min(bounds.height - 1, bounds.height * y / 1000))
+        // To a twentieth of a point: a page cuts 640.997 down to 640, a whole pixel beside the middle that was meant.
+        func whole(_ value: Double) -> Double { (value * 20).rounded() / 20 }
+        return CGPoint(
+            x: bounds.minX + whole(min(bounds.width - 1, bounds.width * x / 1000)), y: bounds.minY + whole(min(bounds.height - 1, bounds.height * y / 1000)))
     }
 
     /// The same place as `point` reads it, not the nearest of a thousand: on a wide display one unit is more than a tiny button's half.

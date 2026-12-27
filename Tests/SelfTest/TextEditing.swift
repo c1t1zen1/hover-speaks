@@ -365,6 +365,21 @@ func controlNameChecks() {
         ("the blue button", "Blue"), ("Next chapter button", "Previous chapter"), ("button labelled Save Draft", "Save"), ("Unmute button", "Mute"),
         ("", "Compose"), ("Compose button", ""), ("x button", "x"), ("the second Reply button", "Reply"), ("Notes from today", "Notes"),
     ] { check(!ControlName.opens(said, name), "“\(said)” does not begin with “\(name)”") }
+    for (said, name) in [("Close tab group", "Close"), ("Gmail tab close button", "Gmail"), ("New tab button", "New"), ("Save item as template", "Save")] {
+        check(!ControlName.opens(said, name), "“\(said)” is another control than “\(name)”")
+    }
+    check(ControlName.opens("Gmail tab at the top", "Gmail") && ControlName.opens("Gmail tab", "Gmail"), "a kind, then a place")
+    let page = CGRect(x: 1000, y: 0, width: 1000, height: 800), near = CGRect(x: 1050, y: 400, width: 10, height: 10), far = near.offsetBy(dx: 900, dy: 0)
+    for said in ["Save button at the right", "Save button on the right of the page", "Save, right side", "Save button in the right of the window"] {
+        check(ControlName.misplaced(said, near, in: page) && !ControlName.misplaced(said, far, in: page), "a place in the window: \(said)")
+    }
+    for said in ["Save button (2px right and 3px down from previous)", "Save button, 12 px right", "Save button, right of the text “Save”", "Save"] {
+        check(!ControlName.misplaced(said, near, in: page), "no place in the window: \(said)")
+    }
+    check(!ControlName.misplaced("the small square to the left of its label", far, in: page), "beside its label")
+    check(ControlName.part("the dropdown arrow of the Paste button", of: "Paste"), "the arrow of a split button is not its middle")
+    check(ControlName.part("Gmail tab close button", of: "Gmail"), "nor is the cross of a tab")
+    check(!ControlName.part("Close button, small", of: "Close") && !ControlName.part("Golden Bridge button (black square)", of: "Golden Bridge"), "the control")
 
     let window = CGRect(x: 100, y: 100, width: 1000, height: 800)
     let corner = CGRect(x: 1050, y: 110, width: 40, height: 20)

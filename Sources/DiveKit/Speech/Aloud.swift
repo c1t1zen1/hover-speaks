@@ -197,8 +197,9 @@ import AppKit
     }
 
     /// The next request begins, and the user did not say it over Hover's voice: the end of the last task is still told, or a "Done" on its way
-    /// would never be heard when one request follows another.
+    /// would never be heard when one request follows another. Not while the user talks: it would start over their words.
     func handOver() {
+        guard !hearsUser else { return taken() }
         writing = [:]
         question = nil
         mouth.handOver()

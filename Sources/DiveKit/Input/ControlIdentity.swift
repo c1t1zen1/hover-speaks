@@ -270,6 +270,13 @@ struct NativeClick: Sendable {
         return AXTarget.named(label, name, there: true) || ControlName.opens(label, name)
     }
 
+    /// The app says what takes the click, and it is not what Holo named.
+    func isOther(than label: String) -> Bool {
+        guard !names(label) else { return false }
+        return resolution?.kind == .mismatch || witness?.identity.label.isEmpty == false
+            || resolution?.element.map { $0.actionable && !$0.name.isEmpty } == true
+    }
+
     /// The same click at a place that a closer look found. It is no other control, only a better point.
     func going(to place: (x: Double, y: Double)) -> Self {
         var click = self
@@ -293,7 +300,8 @@ struct NativeClick: Sendable {
     /// The middle of the control that `bound` holds, when that is a better place for the click and still hits it. Nil: the point stays.
     private static func middle(of bound: ClickWitness, label: String, frame: Frame, pid: pid_t?) -> (place: (x: Double, y: Double), witness: ClickWitness)? {
         let id = bound.identity, centre = CGPoint(x: id.frame.midX, y: id.frame.midY)
-        guard !id.secure, id.enabled,
+        let isTiny = max(id.frame.width, id.frame.height) <= 28
+        guard !id.secure, id.enabled, isTiny || !ControlName.part(label, of: id.label),
             ControlChoice.centres(id.role, id.frame.size, named: AXTarget.named(label, id.label, there: true) || ControlName.opens(label, id.label)),
             hypot(centre.x - bound.point.x, centre.y - bound.point.y) > 0.25, let place = frame.place(centre),
             case .success(let there) = bind(bound.ref, at: frame.point(place.x, place.y), pid: pid), CFEqual(there.ref, bound.ref),
@@ -302,7 +310,8 @@ struct NativeClick: Sendable {
         return (place, there)
     }
 
-    static func prepare(at point: CGPoint, label: String, frame: Frame, pid: pid_t?, correct: Bool) -> Self {
+    /// `centre`: a click that already hits the control goes to its middle. Not one that was checked at its very place.
+    static func prepare(at point: CGPoint, label: String, frame: Frame, pid: pid_t?, correct: Bool, centre: Bool = true) -> Self {
         let result = correct ? AXTarget.resolve(point: point, described: label, pid: pid) : nil
         let rejected = Self(resolution: result, witness: nil, correction: nil, blocked: true)
         if let element = result?.element, element.isSecure || !element.enabled && element.actionable { return rejected }
@@ -333,7 +342,7 @@ struct NativeClick: Sendable {
         }
         if result?.kind == .ambiguous { return rejected }
         if bound?.conflicts(with: label) == true { return rejected }
-        if correct, let bound, let middle = middle(of: bound, label: label, frame: frame, pid: pid) {
+        if correct, centre, let bound, let middle = middle(of: bound, label: label, frame: frame, pid: pid) {
             return Self(resolution: result, witness: middle.witness, correction: middle.place, blocked: false, centred: true)
         }
         var slow = false

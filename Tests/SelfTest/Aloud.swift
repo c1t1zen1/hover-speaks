@@ -122,9 +122,19 @@ func voiceChoiceChecks() {
         silent.apple.answer("Done.", .slow(0.2))
         agent.emit(0, .completed)
         next(agent)
-        _ = await silent.silence()
-        check(min(1, silent.speaker.played) == expected, "“Done” is heard \(expected) times: \(silent.speaker.played)")
+        let over = await silent.silence()
+        let heard = silent.speaker.played > 0 ? 1 : 0
+        check(over && heard == expected && !silent.mouth.busy, "“Done” is heard \(expected) times, then it is quiet: \(silent.speaker.played), \(over)")
     }
+    // The user began to talk while it was on its way: a request from elsewhere does not make Hover talk over them.
+    let (agent, silent) = speaker()
+    silent.apple.answer("Done.", .slow(0.2))
+    agent.emit(0, .completed)
+    agent.aloud.userTalks(true)
+    agent.nextRequest()
+    check(!silent.mouth.busy, "nothing is left to say")
+    _ = await silent.silence()
+    check(silent.speaker.played == 0, "and nothing is said: \(silent.speaker.played)")
     for stop in ["Stopped", InputDriver.interrupted] {
         let (agent, silent) = speaker()
         agent.emit(0, .failed(stop))

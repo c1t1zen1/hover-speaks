@@ -105,7 +105,12 @@ public enum AXTarget {
     }
 
     /// The app that owns the topmost window at a point, other than Hover.
-    static func appBelow(_ p: CGPoint) -> pid_t? {
+    static func appBelow(_ p: CGPoint) -> pid_t? { below(p)?.app }
+
+    /// The topmost window at a point, other than Hover's.
+    static func windowBelow(_ p: CGPoint) -> CGWindowID? { below(p)?.window }
+
+    private static func below(_ p: CGPoint) -> (app: pid_t, window: CGWindowID)? {
         let own = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         for w in list {
@@ -113,7 +118,7 @@ public enum AXTarget {
                 (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05, let b = w[kCGWindowBounds as String] as? [String: CGFloat],
                 CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p)
             else { continue }
-            return owner
+            return (owner, w[kCGWindowNumber as String] as? CGWindowID ?? 0)
         }
         return nil
     }
@@ -318,10 +323,11 @@ public enum AXTarget {
             if case .failure(.slow) = first { return Resolution(kind: .slow, ms: ms()) }
             return Resolution(kind: .none, ms: ms())
         }
+        func matters(_ name: String) -> Bool { ActionGate.mayMatter(name) || ControlChoice.closes(name) }
         if hit.actionable {
             if exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
-            // Called so in more words: no other control is looked for.
-            if named(described, hit.name, there: true) || ControlName.opens(described, hit.name) {
+            // Called so in more words: no other control is looked for. What has an effect needs its plain name, for another one may have that.
+            if named(described, hit.name, there: true) || ControlName.opens(described, hit.name) && !matters(hit.name) {
                 return Resolution(kind: .named, element: hit, ms: ms())
             }
             // A control without a name (an icon button): Holo aimed at it, pixels decide.
@@ -340,7 +346,6 @@ public enum AXTarget {
                 guard hits.isEmpty, !hit.actionable || match(description: described, name: hit.name) == 0 else { return hits }
                 return own.filter { named(described, $0.name, there: false) && !ControlName.misplaced(described, $0.frame, in: area) }
             }
-            func matters(_ name: String) -> Bool { ActionGate.mayMatter(name) || ControlChoice.closes(name) }
             func choose(_ found: [AXElement], all: Bool, harmless: Bool? = nil) -> AXElement? {
                 let harmless = harmless ?? (!matters(described) && !found.contains { matters($0.name) })
                 guard let index = ControlChoice.pick(found.map(\.frame), at: p, harmless: harmless, all: all) else { return nil }
@@ -353,7 +358,10 @@ public enum AXTarget {
             /// Named at the start of a longer description ("Save button - the small square next to…"): only right beside the point, only what
             /// has no effect of its own, and the longest such name.
             func beside(_ found: [AXElement]) -> AXElement? {
-                let own = found.filter { $0.pid == hit.pid && !$0.isSecure && !matters($0.name) && ControlName.opens(described, $0.name) }
+                let own = found.filter {
+                    $0.pid == hit.pid && !$0.isSecure && !matters($0.name) && ControlName.opens(described, $0.name)
+                        && !ControlName.misplaced(described, $0.frame, in: area)
+                }
                 let longest = own.map { ControlName.words($0.name).count }.max()
                 return choose(own.filter { ControlName.words($0.name).count == longest }, all: false, harmless: true)
             }
@@ -408,10 +416,24 @@ public enum AXTarget {
                 guard left > 0 else { return }
                 guard let frame = AXRead.rect(window), let display = Displays.display(for: frame, among: displays), display != shown else { continue }
                 let controls = controls(pid: apps[i], around: CGPoint(x: frame.midX, y: frame.midY), budget: min(left, 0.25), inWindow: window)
-                if let hit = controls.first(where: { isMeant($0, described, asked) }) { lock.withLock { found[display] = hit.name } }
+                if let hit = controls.first(where: { isMeant($0, described, asked) }), isInSight(hit, in: window) {
+                    lock.withLock { found[display] = hit.name }
+                }
             }
         }
         return found.count == 1 ? found.first.map { ($0.key, $0.value) } : nil
+    }
+
+    /// Holo would find it there: not under another window, nor in one that is minimized or hidden from it.
+    private static func isInSight(_ control: AXElement, in window: AXUIElement) -> Bool {
+        guard attribute(window, kAXMinimizedAttribute) as Bool? != true, !HiddenWindows.hides(window) else { return false }
+        let root = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(root, hitTimeout)
+        var top: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(root, Float(control.center.x), Float(control.center.y), &top) == .success, let top,
+            AXRead.pid(top) == control.pid, let its = self.window(of: top)
+        else { return false }
+        return CFEqual(its, window)
     }
 
     private static func isMeant(_ control: AXElement, _ described: String, _ asked: [String]) -> Bool {

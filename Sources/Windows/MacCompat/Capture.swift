@@ -226,8 +226,9 @@ public protocol SCStreamDelegate: AnyObject {
 }
 
 public final class SCStream: @unchecked Sendable {
-    private let configuration: SCStreamConfiguration, lock = NSLock()
-    private var filter: SCContentFilter, running = false, fresh = true
+    private let lock = NSLock()
+    /// Read and replaced under the lock, never changed in place: pictures are taken on another thread.
+    private var filter: SCContentFilter, configuration: SCStreamConfiguration, running = false, fresh = true
     private weak var delegate: SCStreamDelegate?
     private weak var output: SCStreamOutput?
     private var queue: DispatchQueue?
@@ -244,14 +245,14 @@ public final class SCStream: @unchecked Sendable {
             fresh = true  // the next picture is given even if nothing moved
         }
     }
-    /// The stream keeps the object it was made with, so what changed in it counts from the next picture on.
     public func updateConfiguration(_ configuration: SCStreamConfiguration) async throws {
         lock.withLock {
-            self.configuration.showsCursor = configuration.showsCursor
+            self.configuration = configuration
             fresh = true
         }
     }
     public func startCapture() async throws {
+        let (filter, configuration) = lock.withLock { (self.filter, self.configuration) }
         _ = try SCScreenshotManager.shoot(filter, configuration)
         lock.withLock { running = true }
         let thread = Thread { [weak self] in Self.run { self } }
@@ -264,11 +265,11 @@ public final class SCStream: @unchecked Sendable {
     /// Takes pictures and gives those that differ. When nothing moves it looks less often.
     private static func run(_ me: () -> SCStream?) {
         var last: PixelStore?, still = 0, failures = 0
-        let interval = me()?.configuration.minimumFrameInterval.seconds ?? 1.0 / 30
-        while let stream = me(), let (filter, fresh) = stream.next() {
+        let interval = me().map { s in s.lock.withLock { s.configuration.minimumFrameInterval.seconds } } ?? 1.0 / 30
+        while let stream = me(), let (filter, configuration, fresh) = stream.next() {
             let start = ProcessInfo.processInfo.systemUptime
             do {
-                let picture = try SCScreenshotManager.shoot(filter, stream.configuration)
+                let picture = try SCScreenshotManager.shoot(filter, configuration)
                 failures = 0
                 var changes: [HVRect] = [], count: Int32 = -1
                 if let last, !fresh {
@@ -308,11 +309,11 @@ public final class SCStream: @unchecked Sendable {
         }
     }
     private var isRunning: Bool { lock.withLock { running } }
-    private func next() -> (SCContentFilter, Bool)? {
+    private func next() -> (SCContentFilter, SCStreamConfiguration, Bool)? {
         lock.withLock {
             guard running else { return nil }
             defer { fresh = false }
-            return (filter, fresh)
+            return (filter, configuration, fresh)
         }
     }
 }

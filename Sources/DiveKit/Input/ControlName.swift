@@ -37,19 +37,37 @@ enum ControlName {
             if before.contains(where: called.contains), leads.contains(next) { return true }
             let kind = rest.drop(while: looks.contains)
             guard let first = kind.first else { return false }
-            // "New tab button" is not a button called "New".
-            return plain.contains(first) || kinds.contains(first) && !(kind.dropFirst().first.map { plain.contains($0) || kinds.contains($0) } ?? false)
+            if plain.contains(first) { return true }
+            // "New tab button" is not a button called "New", nor is "Close tab group" one called "Close".
+            guard kinds.contains(first) else { return false }
+            return kind.dropFirst().first.map { leads.contains($0) || places.contains($0) || looks.contains($0) } ?? true
         }
+    }
+
+    /// The description is of a part of this control that does something else: the arrow of a split button, the cross of a tab. The place that
+    /// Holo chose matters there.
+    static func part(_ description: String, of name: String) -> Bool {
+        !parts.intersection(words(description)).subtracting(words(name)).isEmpty
     }
 
     /// The place in the description is on the other side of the window from the control. Only when it is far off: "at the top" may be the top
     /// of a dialog in the middle.
     static func misplaced(_ description: String, _ control: CGRect, in window: CGRect) -> Bool {
         guard window.width > 0, window.height > 0 else { return false }
-        let said = Set(words(description)), x = (control.midX - window.minX) / window.width, y = (control.midY - window.minY) / window.height
+        let said = Set(inWindow(words(description))), x = (control.midX - window.minX) / window.width, y = (control.midY - window.minY) / window.height
         func has(_ words: String...) -> Bool { !said.isDisjoint(with: words) }
         return has("top", "upper", "haut") && y > 0.75 || has("bottom", "lower", "bas") && y < 0.25 || has("left", "gauche") && x > 0.75
             || has("right", "droite") && x < 0.25
+    }
+
+    /// Without what is said of a neighbour or of the last try: "2 px right of the last one", "to the left of its label" are no place in the window.
+    private static func inWindow(_ said: [String]) -> [String] {
+        said.enumerated().filter { i, word in
+            guard ["left", "right", "gauche", "droite"].contains(word) else { return true }
+            if i > 0, said[i - 1].range(of: #"^(\d+ ?(px|pt)?|px|pt|pixels?|points?)$"#, options: .regularExpression) != nil { return false }
+            guard i + 1 < said.count, ["of", "from", "de", "du"].contains(said[i + 1]) else { return true }
+            return said[(i + 2)...].first { !["the", "a", "this", "its", "la", "le", "l"].contains($0) }.map(places.contains) ?? true
+        }.map(\.element)
     }
 
     static func words(_ text: String) -> [String] {
@@ -70,6 +88,9 @@ enum ControlName {
     /// Words for a control that are seldom the end of its name, and those that often are ("New tab", "Search field").
     private static let plain = list("button btn link icon bouton lien icone")
     private static let kinds = list("tab item option checkbox box toggle switch field input label control element onglet case champ")
+    /// What a larger control can hold, with an effect of its own.
+    private static let parts = list(
+        "arrow chevron caret dropdown triangle handle close dismiss remove delete x more options menu fleche fermer supprimer retirer plus")
     /// How a control looks.
     private static let looks = list(
         "blue red green grey gray white black purple orange yellow pink dark light tiny small large big little round rounded square circular colored coloured")

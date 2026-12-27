@@ -57,6 +57,19 @@ enum CloseLook {
         return image.cropping(to: rect).flatMap(enlarge)
     }
 
+    /// What Holo is told instead of a click that the closer look does not bear out. The click never goes to its first point after all.
+    static func absent(_ element: String, times: Int) -> String {
+        "✗ Not clicked: a closer look at that place does not show “\(element.prefix(80))”. "
+            + (times < 3
+                ? "Find it again on the whole screenshot." : "That is the third time. Reach it another way, or tell the user that you cannot find it.")
+    }
+
+    static func other(_ element: String) -> String {
+        "✗ Not clicked: a closer look for “\(element.prefix(80))” leads to something else. Find it again on the whole screenshot."
+    }
+
+    static let changed = "✗ Not clicked: the screen changed during a closer look at the target. Look at the new screenshot and click again."
+
     static let tools = [
         HoloTools.tool("found", "The middle of the target in the last picture", ["x": HoloTools.x, "y": HoloTools.y], ["x", "y"]),
         HoloTools.tool("not_found", "The target is not in the last picture", [:], []),

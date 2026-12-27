@@ -269,8 +269,9 @@ protocol SpeechOutput: AnyObject, Sendable {
                 if isLate || now - take.newsAt > limit && take.isLast && cold {
                     // The model goes on loading for the next time.
                     onLog?("speechTooLate", ["engine": take.engine.rawValue])
+                    let isCurrent = line.isCurrent(id)
                     carryOut(line.tooLate(id))
-                    onTooLate?()
+                    if isCurrent { onTooLate?() }
                 } else if now - take.newsAt > limit {
                     failed(id, "no sound after \(limit) s", loading: cold)
                 }

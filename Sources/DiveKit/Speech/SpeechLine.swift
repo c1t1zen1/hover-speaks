@@ -34,10 +34,12 @@ struct SpeechLine {
         /// The other voice was asked for it.
         var other: Bool
         var asked = false, sounds = false, complete = false, playing = false
+        /// The request it is about: one that is over keeps no hold on what is said of the next.
+        var request = 0
     }
 
     private var entries: [Entry] = []
-    private var last = 0
+    private var last = 0, request = 0
     /// The chosen voice made no sound: the other one keeps the word until Hover is silent, or the reply would change voices.
     private var other = false
     private(set) var speaking = false
@@ -61,7 +63,7 @@ struct SpeechLine {
         entries.removeAll { $0.line.kind == .step && !$0.playing }
         for text in texts {
             last += 1
-            entries.append(Entry(line: Line(id: last, text: text, language: language, kind: kind, waits: waits, since: now), other: other))
+            entries.append(Entry(line: Line(id: last, text: text, language: language, kind: kind, waits: waits, since: now), other: other, request: request))
         }
         return orders + advance()
     }
@@ -98,7 +100,9 @@ struct SpeechLine {
             if entries[j].asked { orders.append(.forget(entries[j].line.id)) }
             let old = entries[j].line
             last += 1
-            entries[j] = Entry(line: Line(id: last, text: old.text, language: old.language, kind: old.kind, waits: old.waits, since: old.since), other: true)
+            entries[j] = Entry(
+                line: Line(id: last, text: old.text, language: old.language, kind: old.kind, waits: old.waits, since: old.since), other: true,
+                request: entries[j].request)
         }
         return orders + advance()
     }
@@ -107,10 +111,14 @@ struct SpeechLine {
     mutating func tooLate(_ id: Int) -> [Order] {
         guard let entry = entries.first(where: { $0.line.id == id && !$0.playing }) else { return [] }
         guard !entry.line.waits else { return stop() }
-        let late = entries.filter { !$0.playing && !$0.line.waits }
-        entries.removeAll { !$0.playing && !$0.line.waits }
+        func isLate(_ other: Entry) -> Bool { !other.playing && !other.line.waits && other.request == entry.request }
+        let late = entries.filter(isLate)
+        entries.removeAll(where: isLate)
         return late.filter(\.asked).map { .forget($0.line.id) } + advance()
     }
+
+    /// This sentence is about the request under way, not about the one before it.
+    func isCurrent(_ id: Int) -> Bool { entries.contains { $0.line.id == id && $0.request == request } }
 
     /// Silence, now.
     mutating func stop() -> [Order] {
@@ -132,6 +140,7 @@ struct SpeechLine {
     /// and its questions are not asked any more.
     mutating func handOver() -> [Order] {
         expectsMore = false
+        request += 1
         func isOver(_ line: Line) -> Bool { line.waits || line.kind == .question }
         guard !entries.contains(where: { $0.playing && isOver($0.line) }) else { return stop() }
         let over = entries.filter { !$0.playing && (isOver($0.line) || $0.line.kind == .step) }

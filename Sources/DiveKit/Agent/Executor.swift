@@ -10,6 +10,7 @@ public struct LineResult: CustomStringConvertible, Sendable {
     static func whole(_ line: String) -> String {
         guard let end = line.range(of: #"^(double|right)?click \d+(\.\d+)?,\d+(\.\d+)?"#, options: .regularExpression)?.upperBound else { return line }
         let words = line[..<end].split(separator: " "), place = words[1].split(separator: ",").compactMap { Double($0) }
+        guard place.count == 2, place.allSatisfy({ (0...1000).contains($0) }) else { return line }
         return words[0] + " " + place.map { String(Int($0.rounded())) }.joined(separator: ",") + line[end...]
     }
 }

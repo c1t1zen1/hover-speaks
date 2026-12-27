@@ -213,6 +213,18 @@ func voiceReadinessChecks() {
     let orders = queue.tooLate(first)
     check(queue.lines.map(\.text) == ["Send it?"] && orders.first == .forget(first), "an answer that is too late makes room for the question: \(orders)")
     check(queue.tooLate(first).isEmpty, "once")
+    // "Done" of the last request comes too late: the answer to the next one, behind it, is still said.
+    var next = SpeechLine()
+    _ = next.add(["Done"], language: "en", kind: .done)
+    let done = next.lines[0].id
+    check(next.isCurrent(done), "about the request under way")
+    _ = next.handOver()
+    _ = next.add(["You have", "two meetings"], language: "en", kind: .answer)
+    check(!next.isCurrent(done) && next.isCurrent(next.lines[1].id), "about the one before, and about this one")
+    _ = next.tooLate(done)
+    check(next.lines.map(\.text) == ["You have", "two meetings"], "the next answer stays: \(next.lines.map(\.text))")
+    _ = next.tooLate(next.lines[0].id)
+    check(!next.busy, "an answer that is too late goes as a whole")
     _ = queue.failed(queue.lines[0].id)
     check(queue.lines.first?.waits == true, "the other voice knows that it waits")
     check(!queue.tooLate(queue.lines[0].id).isEmpty && !queue.busy, "a question that no voice could ask leaves the queue empty")

@@ -59,7 +59,15 @@ func controlChoiceChecks() {
     check(wide.place(CGPoint(x: 5, y: 200)) == nil, "another display")
     let told = LineResult(line: "doubleclick 654.38,841.5 shift", ok: true, note: "at 2.5 s").description
     check(told == "✓ doubleclick 654,842 shift → at 2.5 s", "Holo reads whole numbers: \(told)")
+    let huge = "click 99999999999999999999,2"
+    check(LineResult(line: huge, ok: false, note: nil).description == "✗ " + huge, "a number that is no place is told as it is")
     check(LineResult(line: "type 1.25,2.5", ok: false, note: nil).description == "✗ type 1.25,2.5", "only of a click")
+    // What is written with two decimals is the same whole or half point again, never a hair before it.
+    for i in 0..<400 {
+        let p = CGPoint(x: wide.bounds.minX + Double(i) * 4.5, y: wide.bounds.minY + Double(i) * 2.5)
+        let place = wide.place(p).map(Frame.written) ?? "", back = Agent.clickPoint("click " + place, frame: wide) ?? .zero
+        check(back == p, "\(p) is clicked at \(back)")
+    }
     check(Frame.written((500, 20.004)) == "500,20" && Frame.written((0.126, 999.5)) == "0.13,999.5", "short when it can be")
 
     for name in ["Close", "Close tab button", "the X in the corner", "×", "Quit", "Annuler", "Schließen", "Réduire", "Stop sharing"] {
