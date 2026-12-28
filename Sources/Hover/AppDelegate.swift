@@ -114,6 +114,7 @@ import DiveKit
         }
         orb.onMic = { [weak self] in self?.toggleVoice() }
         orb.canStop = { [weak self] in self?.agent.hasTask ?? false }
+        orb.speech = { [weak self] in self?.agent.lips }
         orb.onStop = { [weak self] in self?.stopAlone("Stopped with the button") }
         orb.onQuit = { NSApplication.shared.terminate(nil) }
         orb.onMenu = { [weak self] in

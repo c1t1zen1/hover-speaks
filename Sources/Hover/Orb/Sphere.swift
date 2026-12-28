@@ -286,6 +286,8 @@ final class SphereView: NSView {
     private var octopus: Octopus?
     /// The user is speaking.
     var hearing = false
+    /// Hover is: how far its mouth is open.
+    var speech: Float?
     /// The image before a jump, on its way out.
     private let ghost = CALayer()
     private var cuts = 0
@@ -305,7 +307,7 @@ final class SphereView: NSView {
     func tick(_ dt: CGFloat) {
         sphere.tick(Double(dt))
         let scale = window?.backingScaleFactor ?? 2
-        octopus?.tick(sphere, hearing: hearing, Double(dt))
+        octopus?.tick(sphere, hearing: hearing, speech: speech, Double(dt))
         let painted = octopus.map { $0.isMissing ? image(scale: scale) : $0.image() } ?? image(scale: scale)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.2)

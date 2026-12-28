@@ -37,7 +37,7 @@ import DiveKit
         return image
     }
 
-    /// The octopus, its eyes left clear. A template image too.
+    /// The octopus, its eyes and mouth left clear. A template image too.
     private static func octopus() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
