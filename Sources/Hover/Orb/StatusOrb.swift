@@ -98,6 +98,7 @@ import DiveKit
             self?.press()
             self?.onStop?()
         }
+        history.onChange = { [weak self] in self?.wake() }
         history.quit.action = { [weak self] in self?.onQuit?() }
 
         settle()

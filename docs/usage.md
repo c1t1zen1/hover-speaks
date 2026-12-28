@@ -309,7 +309,7 @@ when a corner shows again. The same goes for a window that is minimized or on an
 **Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
 key: about a second per look. It points at the things that matter and writes a few lines of code once, then
 your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
-([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+([`makesTools`](../README.md#configuration), off by default), since that code runs in the same sandbox as the tools Holo makes.
 
 It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
 

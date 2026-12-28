@@ -174,11 +174,27 @@ struct PointerGuard {
     }
 
     /// Made 3 times in a row already, and the screen is one that an earlier click of the row started from: the clicks do
-    /// nothing, or undo each other. “Next” shows another page each time, and the first row of a list being emptied another
-    /// item: these go on.
+    /// nothing, or undo each other. “Next” shows another page each time, the first row of a list being emptied another
+    /// item, and “+” another number beside it: these go on.
     private func comesBack(_ pointer: PointerAction) -> Bool {
         let row = recent.suffix(Agent.trailingRepeats(of: pointer, in: recent))
-        return row.count >= 3 && row.contains { ViewPrint.same($0.view, pointer.view) }
+        return row.count >= 3
+            && row.contains {
+                ViewPrint.same($0.view, pointer.view) && !FrameDiff.changedBeside(Self.ends(row + [pointer]), $0.picture, pointer.picture)
+            }
+    }
+
+    /// `last`, already recorded, is at least the second click in a row on its spot, and something small changed beside it: it
+    /// did something. A first click does not say: the button may only look different under the pointer.
+    func counts(_ last: PointerAction?, from before: Data, to after: Data) -> Bool {
+        guard let last else { return false }
+        let row = actions.suffix(Agent.trailingRepeats(of: last, in: actions))
+        return row.count >= 2 && FrameDiff.changedBeside(Self.ends(row), before, after)
+    }
+
+    /// Where the pointer was before and after each of these.
+    private static func ends(_ row: ArraySlice<PointerAction>) -> [(x: Double, y: Double)] {
+        row.flatMap { [($0.x2, $0.y2), ($0.x1, $0.y1)] }
     }
 
     /// A fact was found since: the same clicks again look for the next one (another city in the same form), they go round nothing.

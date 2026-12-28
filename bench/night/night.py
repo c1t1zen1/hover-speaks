@@ -336,6 +336,20 @@ def around(x, y, r):
     return (max(0, x - r), max(0, y - r), min(1000, x + r), min(1000, y + r))
 
 
+def view(png):
+    """The screen as a small grey grid (the app's ViewPrint)."""
+    return list(Image.open(io.BytesIO(png)).convert("L").resize((64, 36)).getdata())
+
+
+def changed_beside(p, a, b):
+    """Something changed on the row of a click, be it one digit (the app's FrameDiff.changedBeside; no pointer in these pictures)."""
+    x0, _, x1, _ = around(p["x1"], p["y1"], 200)
+    _, y0, _, y1 = around(p["x1"], p["y1"], 50)
+    box = (int(x0 * W / 1000), int(y0 * H / 1000), int(x1 * W / 1000), int(y1 * H / 1000))
+    a, b = (Image.open(io.BytesIO(png)).convert("L").crop(box).getdata() for png in (a, b))
+    return sum(abs(x - y) > 40 for x, y in zip(a, b)) >= 6
+
+
 def jpeg(png, width=None, quality=72):
     im = Image.open(io.BytesIO(png)).convert("RGB")
     if width and im.width > width:
@@ -682,6 +696,16 @@ def trailing(p, hist):
     return n
 
 
+def comes_back(p, hist):
+    """Three times in a row already, and the screen is one that an earlier click of the row started from: the clicks do nothing, or
+    undo each other. A new page, or another number beside the button, is progress (the app's PointerGuard.comesBack)."""
+    row = hist[len(hist) - trailing(p, hist) :]
+    return len(row) >= 3 and any(
+        sum(abs(x - y) > 14 for x, y in zip(h["print"], p["print"])) <= 3 and not changed_beside(p, h["png"], p["png"])
+        for h in row
+    )
+
+
 FIELD_JS = """(text) => { const el = document.activeElement; if (!el) return null;
   const single = (el.tagName === 'INPUT' && !['checkbox','radio','button','submit','range','color','file'].includes(el.type)) || el.getAttribute('role') === 'combobox' || el.getAttribute('role') === 'searchbox';
   if (!single || !el.value || el.value.trim() === String(text).trim()) return null; const old = el.value; el.select(); return old; }"""
@@ -904,6 +928,8 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         report_refused = False
         reclick_warned = None
         cycles_held = 0
+        written = set()  # the texts typed in this task
+        before_text = 0  # how many of `hist` came before the last new text: repeats and loops are counted since then
         completion_checked = False
         screen_mem = []
         memo_last = ""
@@ -1182,17 +1208,19 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                     for w in [" button", " link", " next", " verify", " submit", " skip"]
                 )
                 cyc = None
+                recent = hist[before_text:]
                 if p:
-                    p["view"] = view_now
+                    p["view"], p["print"], p["png"] = view_now, view(obs), obs
                 if p and not failed:
                     for k in (2, 3, 4):
                         if (
-                            len(hist) >= 2 * k
-                            and all(same(x, y) for x, y in zip(hist[-2 * k : -k], hist[-k:]))
-                            and same(p, hist[-k])
-                            and any(not same(h, hist[-k]) for h in hist[-k + 1 :])
+                            len(recent) >= 2 * k
+                            and all(same(x, y) for x, y in zip(recent[-2 * k : -k], recent[-k:]))
+                            and same(p, recent[-k])
+                            and any(not same(h, recent[-k]) for h in recent[-k + 1 :])
                             and (
-                                os.environ.get("HP_CYCLE_PROGRESS", "1") != "1" or hist[-2 * k].get("view") == view_now
+                                os.environ.get("HP_CYCLE_PROGRESS", "1") != "1"
+                                or recent[-2 * k].get("view") == view_now
                             )
                         ):
                             cyc = k
@@ -1224,7 +1252,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                     note = f"✗ Not clicked: you already clicked “{p['element']}” earlier in this task. If it is a tile, checkbox or option, it is probably selected now and a second click would unselect it. Look at its state on the screenshot; click it again only if it really is not selected."
                 elif failed:
                     note = "skipped: an earlier call failed"
-                elif p and trailing(p, hist) >= 3:
+                elif p and comes_back(p, recent):
                     blocked += 1
                     failed = True
                     note = f"✗ Not done: you already did this on “{p['element']}” 3 times in a row. A toggle, checkbox or switch flips at each click: read its state and click only if it is wrong. Otherwise do something else, or answer."
@@ -1312,6 +1340,10 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                             if old:
                                 note = f"✓ (replaced the field's previous text “{old[:40]}”)"
                             touched = True
+                            text_typed = str(a.get("text", "")).strip().lower()
+                            if text_typed and text_typed not in written:
+                                written.add(text_typed)
+                                before_text, cycles_held, blocked = len(hist), 0, 0
                         elif name == "hotkey":
                             page.keyboard.press(pkey(a.get("keys", "")))
                             touched = True
@@ -1400,6 +1432,10 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
             ineffective = (
                 touched and focus is not None and diff(before, obs, around(focus[0], focus[1], 220)) < 1.5
             ) or (touched and focus is None and diff(before, obs) < 0.4)
+            # The same click again that changed a number beside it did something.
+            clicked = next((h for h in hist[-1:] if touched and h["png"] is before), None)
+            if ineffective and clicked and trailing(clicked, hist) >= 2 and changed_beside(clicked, before, obs):
+                ineffective = False
             if ineffective:
                 notes.append(
                     f"The screen around {int(focus[0])},{int(focus[1])} barely changed. Check the screenshot before going on. "
@@ -1407,7 +1443,8 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                     if focus
                     else "Nothing on screen changed after your last keys."
                 )
-            same_spot = len(hist) >= 3 and trailing(hist[-1], hist[:-1]) >= 2
+            # Past the third, the click was let go because it brought something new.
+            same_spot = len(hist) >= 3 and trailing(hist[-1], hist[before_text:-1]) == 2
             if same_spot:
                 notes.append(
                     f"You did the same action on “{hist[-1]['element']}” 3 times in a row. If it is a toggle, checkbox or switch, each click flips it: look at its state now and act once only if it is wrong."

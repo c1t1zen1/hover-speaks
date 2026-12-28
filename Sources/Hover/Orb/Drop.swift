@@ -227,6 +227,7 @@ class DropPage: NSView {
     private func scroll(by delta: CGFloat) {
         guard isLive, size.height > height.to else { return }
         scroll.jump((scroll.to - delta).clamped(0, size.height - height.to))
+        onChange?()
     }
 
     // MARK: drawing

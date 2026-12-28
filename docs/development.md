@@ -112,6 +112,20 @@ open -n "build/Hover Speaks.app" --args -setupOnly YES                # the setu
 
 `open -g hoverspeaks://permissions` writes what macOS really grants to `~/Library/Logs/Hover Speaks/permissions.json`.
 
+## Source map
+
+| Path | Contents |
+|---|---|
+| `Sources/DiveKit/Model` | Holo client (streamed tool calls), Holo tools → commands, credentials, Vault, models and endpoints |
+| `Sources/DiveKit/Audio` | Ears (on-device recognition and endpointing), microphone |
+| `Sources/DiveKit/Agent` | Agent (sessions, speculation, work loop), executor, task log |
+| `Sources/DiveKit/Commands`, `Input`, `Screen` | Command parsing, keyboard and pointer input with CGEvent, screen capture with ScreenCaptureKit |
+| `Sources/Hover` | The app: companion, drawings, menus, `hoverspeaks://` URLs |
+| `Sources/Hover/Orb` | The orb and what drops from it: sphere, text field, past requests, answers, questions |
+| `Sources/Hover/Setup` | Setup and Settings window: permissions, Vault, shortcuts, the Hover menu |
+| `Sources/HoverBench` | `hover-bench` |
+| `scripts` | Build, try a change (`dev.sh`), test, DMG (`dmg.sh` and `dmg/`) |
+
 ## Regression tests
 
 Run `scripts/test.sh` after a change or double-click `scripts/Tester-Hover.command`.

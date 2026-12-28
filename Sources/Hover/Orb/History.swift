@@ -5,6 +5,8 @@ import DiveKit
 /// on one opens it in place. "Quit" is at the end.
 final class History: NSView {
     private static let foot: CGFloat = 42
+    /// Another exchange opens, or it scrolls: it has to be laid out again.
+    var onChange: (() -> Void)?
     let quit = ChipButton("Quit", size: 12)
     /// The user chose an exchange, or their pointer rests on it: it is shown whole.
     private(set) var whole = false
@@ -31,6 +33,7 @@ final class History: NSView {
             let row = ExchangeRow(exchange, width: width)
             row.title.action = { [weak self] in
                 self?.opened = exchange.id; self?.whole = true
+                self?.onChange?()
             }
             addSubview(row)
             return row
@@ -71,7 +74,7 @@ final class History: NSView {
         return rows.first { $0.frame.contains(p) && p.y < $0.frame.minY + $0.title.frame.height }?.title
     }
     func isOnOpenExchange(_ p: NSPoint) -> Bool { rows.contains { $0.isOpen && $0.frame.contains(p) } }
-    func scroll(by delta: CGFloat) { rows.first { $0.isOpen }?.scroll(by: delta) }
+    func scroll(by delta: CGFloat) { rows.first { $0.isOpen }?.scroll(by: delta); onChange?() }
 }
 
 /// A request and, once it is open, what came of it.

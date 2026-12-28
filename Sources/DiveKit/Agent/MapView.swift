@@ -46,18 +46,18 @@ enum MapView {
         "Do not trust your memory for latitudes and longitudes: search the place by its name first, then take them from the full address of the page."
     private static let maps = """
         Google Maps opens on what is asked with go_to_url. Fill in one of these, leave out what was not asked, write spaces as +. \
-        Directions: https://www.google.com/maps/dir/?api=1&origin=A&destination=B&waypoints=C|D&travelmode=driving&avoid=tolls,highways \
-        (travelmode is driving, walking, bicycling or transit; a stop is a precise place with its city, not a district: one that is not found leaves no route). \
+        Directions: https://www.google.com/maps/dir/?api=1&origin=A&destination=B&waypoints=C%7CD&travelmode=driving&avoid=tolls,highways \
+        (travelmode is driving, walking, bicycling or transit; every place goes with its city and country, also the origin and the destination; a district is not found and leaves no route). \
         Places: https://www.google.com/maps/search/?api=1&query=bakery+near+Bastille+Paris. \
-        A view: https://www.google.com/maps/@?api=1&map_action=map&center=45.76,4.84&zoom=12&basemap=satellite&layer=traffic \
-        (center is numbers, never a name; basemap is roadmap, satellite or terrain; layer is traffic, transit or bicycling). \
-        Street View: https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=48.8611,2.3358&heading=90 \
+        A view: https://www.google.com/maps/@?api=1&map_action=map&center=LAT,LNG&zoom=12&basemap=satellite&layer=traffic \
+        (LAT,LNG are numbers, never a name; basemap is roadmap, satellite or terrain; layer is traffic, transit or bicycling). \
+        Street View: https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=LAT,LNG&heading=90 \
         (viewpoint is where one stands, heading where one looks: 0 north, 90 east). \(numbers) For anything else, use the page.
         """
     private static let earth = """
         Google Earth opens on what is asked with go_to_url. A place found by its name, seen from above: https://earth.google.com/web/search/Mont+Blanc. \
         A view of your choice, best for a mountain or a monument, whose shape shows only from the side: \
-        https://earth.google.com/web/@45.8326,6.8652,4700a,15000d,35y,90h,65t,0r, that is latitude and longitude of the thing itself, never of the camera, \
+        https://earth.google.com/web/@LAT,LNG,4700a,15000d,35y,90h,65t,0r, where LAT,LNG are latitude and longitude of the thing itself, never of the camera, \
         a: height of the ground there in meters, d: meters from the camera to it (a monument 800, a mountain 15000, a city 20000, an island 300000), \
         h: where the camera looks (0 north, 90 east, 180 south, 270 west: to look east is 90h, but to see something from the east is to look west, 270h), \
         t: 0 looks straight down, 65 looks from the side. To turn, tilt, move closer or further, take the full address of the page and change only those numbers (closer: a third of d). \

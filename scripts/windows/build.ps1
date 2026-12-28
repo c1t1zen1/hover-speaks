@@ -102,7 +102,7 @@ $source = "$root\Sources\Windows\HoverSandbox"
     -ladvapi32 -lws2_32 -Xlinker /SUBSYSTEM:CONSOLE -Xlinker /DYNAMICBASE -Xlinker /HIGHENTROPYVA -Xlinker /NXCOMPAT
 if ($LASTEXITCODE) { throw 'the program that runs the tools was not built' }
 Copy-Item "$root\.windows-deps\bin-$Arch\onnxruntime.dll" $out
-Copy-Item -Recurse "$root\Resources\Fonts", "$root\Resources\Legal", "$root\Resources\SileroVAD.mlmodelc", "$root\Resources\HoverIcon.png" $out
+Copy-Item -Recurse "$root\Resources\Acts", "$root\Resources\Fonts", "$root\Resources\Legal", "$root\Resources\SileroVAD.mlmodelc", "$root\Resources\HoverIcon.png" $out
 New-Item -ItemType Directory "$out\Licenses" | Out-Null
 Copy-Item "$root\LICENSE", "$root\THIRD_PARTY_NOTICES.md" "$out\Licenses"
 Copy-Item "$root\.windows-deps\bin-$Arch\LICENSE" "$out\Licenses\ONNX Runtime.txt"

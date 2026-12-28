@@ -24,11 +24,14 @@ class HotView: NSView {
     override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { pressed = true }
+    private var press = NSPoint.zero
+    override func mouseDown(with event: NSEvent) { pressed = true; press = NSEvent.mouseLocation }
     override func mouseDragged(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {
         pressed = false
-        if bounds.insetBy(dx: -4, dy: -4).contains(convert(event.locationInWindow, from: nil)) { action?() }
+        // It may have moved away under a pointer that stayed: that is still a click.
+        let p = NSEvent.mouseLocation, stayed = hypot(p.x - press.x, p.y - press.y) <= 4
+        if stayed || bounds.insetBy(dx: -4, dy: -4).contains(convert(event.locationInWindow, from: nil)) { action?() }
     }
 }
 

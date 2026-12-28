@@ -2436,7 +2436,7 @@ import ImageIO
             let aim = Self.onlyKeys(turn.calls.map(\.name)) ? nil : executor.focus
             let observedEffect: FrameDiff.Effect? =
                 !turn.touched ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
-            let ineffective = observedEffect == .unchanged
+            let ineffective = observedEffect == .unchanged && !run.pointers.counts(turn.pointer, from: before.jpeg, to: next.jpeg)
             if let toggles = turn.toggles, !turn.failed {
                 let turned = await Task.detached(priority: .userInitiated) { toggles.turned() }.value
                 log?.event("toggles", metrics: .init(step: run.step), debug: ["read": toggles.boxes.count, "turned": turned.count])
@@ -3093,7 +3093,7 @@ import ImageIO
         }
         if let a = translated.answer { return await answerCall(a, frame: frame, &run, &turn) }
         var pointer = PointerAction(name: call.name, args: call.args)
-        if pointer != nil { pointer?.view = ViewPrint.of(frame.jpeg) }
+        if pointer != nil { pointer?.view = ViewPrint.of(frame.jpeg); pointer?.picture = frame.jpeg }
         if let pointer {
             switch run.pointers.check(pointer, step: run.step, name: call.name, log: { [log] in log?.event($0, metrics: $1, debug: $2) }) {
             case .hold(let output)?:
@@ -6047,6 +6047,8 @@ public struct PointerAction: Equatable, Sendable {
     let hold: String?
     /// The screen Holo saw when it chose this action (ViewPrint), to tell a loop from work in progress.
     public var view: [UInt8] = []
+    /// The same screen in full, for a change too small for `view`.
+    var picture = Data()
 
     public init?(name: String, args: [String: Any]) {
         func num(_ k: String) -> Double? {

@@ -125,6 +125,58 @@ import Foundation
         check(
             Agent.onlyKeys(["hotkey"]) && Agent.onlyKeys(["press_keys", "hotkey"]) && !Agent.onlyKeys(["click", "hotkey"])
                 && !Agent.onlyKeys(["write"]) && !Agent.onlyKeys([]), "only a step made of keys is judged on the whole screen")
+        // A “+” with its number on the left, as in a shopping cart. The pointer is in the picture, `off` pixels from where it was
+        // aimed at first.
+        func stepper(_ n: String, pointer off: CGFloat = 0, left: CGFloat = 70) -> Frame {
+            render {
+                let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.black]
+                (n as NSString).draw(at: NSPoint(x: 640 - left, y: 392), withAttributes: style)
+                ("+" as NSString).draw(at: NSPoint(x: 636, y: 392), withAttributes: style)
+                let tip = NSPoint(x: 640 + off, y: 400), arrow = NSBezierPath()
+                arrow.move(to: tip)
+                arrow.line(to: NSPoint(x: tip.x, y: tip.y - 17)); arrow.line(to: NSPoint(x: tip.x + 12, y: tip.y - 12)); arrow.close()
+                NSColor.black.setFill(); arrow.fill()
+                NSColor.white.setStroke(); arrow.stroke()
+            }
+        }
+        func plus(_ frame: Frame, off: CGFloat = 0) -> PointerAction {
+            var click = PointerAction(name: "click", args: ["element": "Plus button", "x": Double(640 + off) / 1.28, "y": 500])!
+            click.view = ViewPrint.of(frame.jpeg)
+            click.picture = frame.jpeg
+            return click
+        }
+        /// The clicks held, for the number on screen before each and where the pointer then is.
+        func heldAt(_ screens: [(n: String, off: CGFloat)]) -> [Int] {
+            var clicks = PointerGuard(), held: [Int] = []
+            for (i, s) in screens.enumerated() {
+                let click = plus(stepper(s.n, pointer: s.off), off: s.off)
+                if clicks.check(click, step: i + 1, name: "click", log: { _, _, _ in }) == nil { clicks.record(click) } else { held.append(i + 1) }
+            }
+            return held
+        }
+        let three = stepper("3"), four3 = stepper("4")
+        check(ViewPrint.same(ViewPrint.of(three.jpeg), ViewPrint.of(four3.jpeg)), "one digit is lost in the print of a screen")
+        check(FrameDiff.effect(three, four3, focus: center) == .unchanged, "and in the effect of a click")
+        let here = [(x: 500.0, y: 500.0)], aimed = [(x: 503.0, y: 500.0), (x: 500.0, y: 500.0)]
+        check(FrameDiff.changedBeside(here, three.jpeg, four3.jpeg), "it is seen beside the click")
+        check(FrameDiff.changedBeside(here, stepper("1").jpeg, stepper("2").jpeg), "from 1 to 2 as well")
+        check(FrameDiff.changedBeside(here, stepper("3", left: 170).jpeg, stepper("4", left: 170).jpeg), "in the middle of a wide control too")
+        check(!FrameDiff.changedBeside(here, three.jpeg, stepper("3").jpeg), "the same number is no change")
+        check(!FrameDiff.changedBeside(aimed, stepper("3", pointer: 4).jpeg, three.jpeg), "nor is the pointer a few pixels away")
+        check(!FrameDiff.changedBeside([(x: 100, y: 100)], three.jpeg, four3.jpeg), "nor a number far from the click")
+        check(!FrameDiff.changedBeside(here, three.jpeg, Data()), "without a picture, nothing is said to change")
+        check(heldAt(["1", "2", "3", "4", "5", "6", "7", "8"].map { ($0, 0) }) == [], "from 1 to 9 with the same “+”")
+        check(heldAt([("1", 0), ("2", 4), ("3", -3), ("4", 2), ("5", 0)]) == [], "aimed a little differently each time too")
+        check(heldAt([("1", 0), ("2", 0), ("3", 0), ("3", 0)]) == [4], "a “+” that stops at 3 is held")
+        check(heldAt([("3", 0), ("3", 4), ("3", -3), ("3", 2)]) == [4], "one that never worked too, wherever the pointer is on it")
+        check(heldAt([("0", 0), ("1", 0), ("0", 0), ("1", 0)]) == [4], "and one that goes back and forth")
+        var counted = PointerGuard()
+        counted.record(plus(three))
+        check(!counted.counts(counted.actions.last, from: three.jpeg, to: four3.jpeg), "a first click may only show the button under the pointer")
+        counted.record(plus(four3))
+        check(counted.counts(counted.actions.last, from: four3.jpeg, to: stepper("5").jpeg), "a second one that changes the number did something")
+        check(!counted.counts(counted.actions.last, from: four3.jpeg, to: stepper("4").jpeg), "one that leaves it did not")
+        check(!counted.counts(nil, from: three.jpeg, to: four3.jpeg), "a step without a click has no number beside it")
         check(FrameDiff.effect(open, moved, focus: center) == nil, "a moved window cannot supply progress")
         let invalid = Frame(jpeg: Data(), pixelSize: open.pixelSize, bounds: open.bounds, displayID: 1)
         check(FrameDiff.effect(open, invalid, focus: center) == nil, "missing pixels give no verdict")

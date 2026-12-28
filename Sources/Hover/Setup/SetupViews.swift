@@ -181,11 +181,12 @@ struct WelcomePage: View {
     let start: () -> Void
     /// Snapshots freeze the agent's pointer at a moment of its loop.
     nonisolated(unsafe) static var cursorTime: Double?
+    private let glass = Preferences.glassLook
     var body: some View {
         VStack(spacing: 16) {
-            Spacer(minLength: 40)
+            Spacer(minLength: glass ? 0 : 40)
             // The logo's place: the living cursor rests here between its visits to the button.
-            Color.clear.frame(width: 56, height: 56)
+            Color.clear.frame(width: glass ? 132 : 56, height: glass ? 132 : 56)
                 .anchorPreference(key: WelcomeAnchors.self, value: .bounds) { ["home": $0] }
             Text(AppIdentity.name).font(SetupTheme.sans(34, .semibold)).foregroundStyle(p.ink).arrive(0.05)
             Text("Talk to your Mac. It listens, looks at your screen\nand does the clicking while you watch.")
@@ -205,7 +206,11 @@ struct WelcomePage: View {
         .overlayPreferenceValue(WelcomeAnchors.self) { anchors in
             GeometryReader { geo in
                 if let home = anchors["home"], let button = anchors["button"] {
-                    AgentCursor(home: geo[home], target: geo[button], fixedTime: Self.cursorTime).arrive(0)
+                    if glass {
+                        Welcomer(home: geo[home], target: geo[button], fixedTime: Self.cursorTime).arrive(0)
+                    } else {
+                        AgentCursor(home: geo[home], target: geo[button], fixedTime: Self.cursorTime).arrive(0)
+                    }
                 }
             }
         }
@@ -220,86 +225,67 @@ struct TermsPage: View {
     @Environment(\.palette) private var p
     private let facts = [
         (
-            "rectangle.dashed.badge.record", "Screen and requests",
-            "Your words, screen images and screen text go to H’s servers, or to your own server on another machine. H deletes images once processed, the rest after 30 days (90 outside the EEA), and does not train on your data."
+            "rectangle.dashed.badge.record", "Your screen and your words",
+            "Go to H, or to the server you choose, so that Hover can understand and act. H deletes images at once, your words after 30 days (90 outside the EEA), technical data after 6 months, and never trains on them."
         ),
         (
-            "mic", "Voice",
-            "ElevenLabs or Gradium: audio goes to them, under their privacy policy. On-device model: audio stays on your Mac. The mic can hear people nearby."
+            "mic", "Your voice",
+            "Stays on this Mac with the on-device model, or goes to ElevenLabs or Gradium if you choose them. The mic can hear people nearby."
         ),
         (
-            "laptopcomputer", "On your Mac",
-            "Keys and logs stay here, and logs never include your words or screenshots."
-                + (Updater.available
-                    ? " GitHub is asked for updates at launch and daily: it sees your IP. You can turn this off in Settings." : "")
+            "laptopcomputer", "Kept on this Mac",
+            "Your keys and logs. Your words and screen are logged only if you turn on Record Tasks."
+                + (Updater.available ? " Looking for updates shows GitHub your IP address." : "")
         ),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            PageTitle(title: "What Hover does with your data", lead: "Hover doesn’t look at your screen or listen before you accept.")
+        VStack(alignment: .leading, spacing: 0) {
+            PageTitle(title: "What Hover sends", lead: "It sees and hears nothing until you accept.")
                 .arrive(0)
-            allLocal.arrive(0.05)
-            Text("Otherwise, here is what is sent").font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.soft)
-                .padding(.bottom, -5).arrive(0.08)
-            VStack(spacing: 0) {
-                ForEach(Array(facts.enumerated()), id: \.offset) { i, fact in
-                    if i > 0 { Rectangle().fill(p.hairline).frame(height: 1).padding(.leading, 62) }
-                    HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                    HStack(alignment: .top, spacing: 16) {
                         RowIcon(symbol: fact.0)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(fact.1).font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.ink)
-                            Text(fact.2).font(SetupTheme.sans(12)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(fact.1).font(SetupTheme.sans(14.5, .semibold)).foregroundStyle(p.ink)
+                            Text(fact.2).font(SetupTheme.sans(13)).foregroundStyle(p.soft).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 7)
                 }
             }
-            .panel()
-            .arrive(0.08)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 16) {
-                    Toggle("I accept the Terms of Use and have read the Privacy Policy", isOn: $model.agrees)
-                    Spacer(minLength: 0)
-                    Button("Terms") { reading = .terms }
-                    Button("Privacy Policy") { reading = .privacy }
-                }
-                .buttonStyle(LinkButton())
+            .padding(.top, 22)
+            .arrive(0.05)
+            allLocal.padding(.top, 20).arrive(0.08)
+            Spacer(minLength: 0)
+            HStack(spacing: 16) {
+                Toggle("I accept the Terms of Use and have read the Privacy Policy", isOn: $model.agrees)
+                Spacer(minLength: 0)
+                Button("Terms") { reading = .terms }
+                Button("Privacy Policy") { reading = .privacy }
             }
+            .buttonStyle(LinkButton())
             .toggleStyle(CheckBox())
-            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
             .arrive(0.12)
         }
-        .padding(.horizontal, 48).padding(.top, 4)
+        .padding(.horizontal, 48).padding(.top, 10)
         .sheet(item: $reading) { document in Themed { LegalPage(document) } }
     }
 
-    /// `LocalOnly`, before anything is chosen.
+    /// `LocalOnly`, before anything is chosen: a choice, not what happens by default.
     private var allLocal: some View {
-        HStack(spacing: 18) {
-            VStack(spacing: -2) {
-                Text("0").font(SetupTheme.sans(46, .semibold))
-                Text("data sent").font(SetupTheme.sans(12, .semibold))
-            }
-            .foregroundStyle(p.onAccent)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) {
-                    Image(systemName: "lock.shield.fill").font(.system(size: 15))
-                    Text("Run both models on this Mac, and nothing leaves it").font(SetupTheme.sans(15.5, .semibold))
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("**Vision (VLM)**: your own model server, on this Mac. Choose it in step 3.")
-                    Text("**Speech (STT)**: the on-device model. Choose it in step 4, or only type.")
-                    Text("Only the websites and apps Hover uses for you go online.")
-                }
-                .font(SetupTheme.sans(12.5)).opacity(0.9)
-            }
-            .foregroundStyle(p.onAccent)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "lock.shield.fill").font(.system(size: 15)).foregroundStyle(p.accent).frame(width: 18)
+            Text(
+                "**Prefer to send nothing?** Choose your own model server on this Mac in step 3, and the on-device voice in step 4. Then only the websites and apps Hover uses for you go online."
+            )
+            .font(SetupTheme.sans(13)).foregroundStyle(p.ink).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.accent))
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .panel()
         .accessibilityElement(children: .combine)
     }
 }

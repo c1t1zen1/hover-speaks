@@ -157,62 +157,58 @@
             let model = model, state = state
             let facts = [
                 (
-                    "\u{E7F4}", "Screen and requests",
-                    "Your words, screen images and screen text go to H’s servers, or to your own server on another machine. H deletes images once processed, the rest after 30 days (90 outside the EEA), and does not train on your data."
+                    "\u{E7F4}", "Your screen and your words",
+                    "Go to H, so that Hover can understand and act. Images are deleted at once, your words after 30 days (90 outside the EEA), technical data after 6 months. Never used for training."
                 ),
                 (
-                    "\u{E720}", "Voice",
-                    "ElevenLabs or Gradium: audio goes to them, under their privacy policy. On-device model: audio stays on your PC. The mic can hear people nearby."
+                    "\u{E720}", "Your voice",
+                    "Stays on this PC with the on-device model, or goes to ElevenLabs or Gradium if you choose them. The mic can hear people nearby."
                 ),
                 (
-                    "\u{E7F8}", "On your PC",
-                    "Keys and logs stay here, and logs never include your words or screenshots. GitHub is asked for updates at launch and daily: it sees your IP. You can turn this off in Settings."
+                    "\u{E7F8}", "Kept on this PC",
+                    "Your keys and logs. Your words and screen are logged only if you turn on Record Tasks. Looking for updates shows GitHub your IP address."
                 ),
             ]
             return Node.column(
-                12, .start,
+                20, .start,
                 [
-                    title("What Hover does with your data", "Hover doesn’t look at your screen or listen before you accept."),
-                    allLocal.arrive(0.05),
-                    .text("Otherwise, here is what is sent", 13, .semibold, \.soft),
-                    list(
+                    title("What Hover sends", "It sees and hears nothing until you accept."),
+                    Node.column(
+                        18, .start,
                         facts.map { icon, name, detail in
-                            let words = Node.column(1, .start, [.text(name, 13, .semibold), .text(detail, 12, .regular, \.soft)]).filling
-                            return Node.row(14, .middle, [rowIcon(icon), words]).pad(14, 6)
-                        }, inset: 62
-                    ).arrive(0.08),
+                            Node.row(
+                                16, .start,
+                                [rowIcon(icon), Node.column(3, .start, [.text(name, 14.5, .semibold), .text(detail, 13, .regular, \.soft)]).filling])
+                        }
+                    ).arrive(0.05),
+                    allLocal.arrive(0.08),
                     Node.row(
                         16, .middle,
                         [
                             .checkbox("I accept the Terms of Use and have read the Privacy Policy", on: model.agrees) { model.agrees.toggle() }, .space,
                             .button("Terms", .link) { state.reading = .terms }, .button("Privacy Policy", .link) { state.reading = .privacy },
                         ]
-                    ).pad(14, 0).arrive(0.12),
+                    ).arrive(0.12),
                 ]
             ).pad(left: 48, top: 4, right: 48)
         }
-        /// `LocalOnly`, before anything is chosen.
+        /// `LocalOnly`, before anything is chosen: a choice, not what happens by default.
         private var allLocal: Node {
-            let lines = [
-                "Vision (VLM): your own model server, on this PC. Choose it in step 3.",
-                "Speech (STT): the on-device model. Choose it in step 4, or only type.",
-                "Only the websites and apps Hover uses for you go online.",
-            ]
-            return Node.row(
-                18, .middle,
+            Node.row(
+                12, .start,
                 [
-                    .column(0, .middle, [.text("0", 40, .semibold, \.onAccent), .text("data sent", 12, .semibold, \.onAccent)]),
+                    .icon("\u{EA18}", 15, \.accent),
                     Node.column(
                         3, .start,
                         [
-                            .row(
-                                7, .middle,
-                                [.icon("\u{EA18}", 15, \.onAccent), .text("Run both models on this PC, and nothing leaves it", 15, .semibold, \.onAccent)]),
-                            .column(1, .start, lines.map { .text($0, 12.5, .regular, \.onAccent) }),
+                            .text("Prefer to send nothing?", 13, .semibold),
+                            .text(
+                                "Choose your own model server on this PC in step 3, and the on-device voice in step 4. Then only the websites and apps Hover uses for you go online.",
+                                13),
                         ]
                     ).filling,
                 ]
-            ).pad(18, 8).wide.over { r, painter in painter.fill(r, painter.p.accent, radius: 12) }
+            ).pad(16, 11).panel()
         }
         private func permissions(settings: Bool) -> Node {
             let model = model

@@ -173,7 +173,7 @@ private final class HandView: LayerView {
 
     /// The drawn arrow stands in until the images are read.
     private func dress() {
-        let wanted = Preferences.glassLook && Acts.available
+        let wanted = Preferences.glassLook && Acts.hasPointer
         glass.isHidden = !wanted || light.isEmpty; drawn.isHidden = !glass.isHidden
         guard wanted, light.isEmpty, !reading else { return }
         reading = true

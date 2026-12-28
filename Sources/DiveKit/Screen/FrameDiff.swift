@@ -77,6 +77,28 @@ public enum FrameDiff {
             && rest.y.lowerBound >= bar.y.lowerBound / 8 * 8 && rest.y.upperBound <= bar.y.upperBound / 8 * 8 + 7
     }
 
+    /// Whether something changed on the row of a click between two pictures of a display, be it one digit: the quantity beside
+    /// a “+”, which can be the width of a card away. `ViewPrint` and `effect` average that away. The mouse pointer is in the
+    /// pictures too, and Holo's aim varies by a few pixels: where it was, `pointers`, is left out. The last one is the click.
+    static func changedBeside(_ pointers: [(x: Double, y: Double)], _ a: Data, _ b: Data) -> Bool {
+        guard a != b, let click = pointers.last, let ia = image(a), let ib = image(b), ia.width == ib.width, ia.height == ib.height
+        else { return false }
+        let w = Double(ia.width) / 1000, h = Double(ia.height) / 1000
+        let row = region(around: click.x, click.y, radius: 200).intersection(CGRect(x: 0, y: click.y - 50, width: 1000, height: 100))
+        let crop = CGRect(x: row.minX * w, y: row.minY * h, width: row.width * w, height: row.height * h).integral
+        guard let ca = ia.cropping(to: crop), let cb = ib.cropping(to: crop), let pa = gray(ca), let pb = gray(cb) else { return false }
+        // A pointer with its shadow, and the blocks of 8 pixels that JPEG spreads it over.
+        let hidden = pointers.map { CGRect(x: $0.x * w - crop.minX - 12, y: $0.y * h - crop.minY - 12, width: 40, height: 44) }
+        var changed = 0
+        for i in pa.indices where abs(Int(pa[i]) - Int(pb[i])) > 40 {
+            let pixel = CGPoint(x: i % ca.width, y: i / ca.width)
+            if hidden.contains(where: { $0.contains(pixel) }) { continue }
+            changed += 1
+            if changed >= 6 { return true }
+        }
+        return false
+    }
+
     /// The whole picture in greyscale, at its own size.
     private static func gray(_ image: CGImage) -> [UInt8]? {
         var pixels = [UInt8](repeating: 0, count: image.width * image.height)

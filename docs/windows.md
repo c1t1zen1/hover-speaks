@@ -24,7 +24,7 @@ What differs from the Mac:
 - ElevenLabs takes an API key; there is no browser sign-in.
 - The voice model runs on the processor with ONNX Runtime, and downloads 660 MB.
 - The orb is opaque: Liquid Glass belongs to macOS 26.
-- With **Glass Look**, the ball plays no scenes and the pointer is the drawn arrow: Windows does not read their images (HEIC) by itself.
+- With **Glass Look**, on by default, the pointer is the drawn arrow, and the octopus does not greet you in setup.
 
 ## How it is built
 

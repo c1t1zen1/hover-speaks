@@ -48,7 +48,12 @@
             icon = TrayIcon(
                 tip: "Hover",
                 draw: { c, side, dark in
-                    guard !Preferences.glassLook else { return Self.ball(c, side, dark ? H.paper : H.ink) }
+                    if Preferences.glassLook {
+                        let ink = (dark ? H.paper : H.ink).cgColor
+                        c.setFillColor(ink); c.setStrokeColor(ink)
+                        c.translateBy(x: side / 2, y: side / 2); c.scaleBy(x: side / 17, y: side / 17)
+                        return Octopus.mark(c)
+                    }
                     let mark = Mark(side * 0.94)
                     c.translateBy(x: (side - mark.box.width) / 2, y: (side - mark.box.height) / 2)
                     c.setFillColor((dark ? H.paper : H.ink).cgColor)
@@ -57,23 +62,9 @@
                     c.addPath(mark.ball); c.fillPath()
                 }, pressed: { NSMenu(lines()).popUp() })
         }
-        /// The app's mark, or the glass ball (`glassLook`).
+        /// The app's mark, or the octopus (`glassLook`).
         func dress() { icon.redraw() }
         func remove() { icon.remove() }
-
-        /// The glass ball, its eyes left clear, as in the Mac's menu bar.
-        private static func ball(_ c: CGContext, _ side: CGFloat, _ ink: NSColor) {
-            c.translateBy(x: side / 2, y: side / 2)
-            c.scaleBy(x: side / 16, y: side / 16)
-            c.setFillColor(ink.cgColor)
-            c.fillEllipse(in: CGRect(x: -7.5, y: -7.5, width: 15, height: 15))
-            c.setBlendMode(.clear); c.setLineCap(.round); c.setLineWidth(2.4)
-            for x in [-2.3, 2.3] {
-                c.move(to: CGPoint(x: x, y: -1.7)); c.addLine(to: CGPoint(x: x, y: 0.3))
-                c.strokePath()
-            }
-            c.setBlendMode(.normal)
-        }
     }
 
     extension AppDelegate {
