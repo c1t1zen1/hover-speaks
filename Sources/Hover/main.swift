@@ -79,6 +79,9 @@ extension AppDelegate: NSApplicationDelegate {
         let background = NSMenuItem(title: "Work in the Background", action: #selector(toggleBackground), keyEquivalent: "")
         background.state = agent.settings.background ? .on : .off
         app.addItem(background)
+        let size = NSMenuItem(title: "Screenshot Size", action: nil, keyEquivalent: "")
+        size.submenu = screenshotSizeMenu()
+        app.addItem(size)
         let captions = NSMenuItem(title: "Show Live Captions", action: #selector(toggleLiveCaptions), keyEquivalent: "")
         captions.state = live ? .on : .off
         app.addItem(captions)
@@ -218,6 +221,21 @@ extension AppDelegate: NSApplicationDelegate {
     }
     @objc func setSpokenInput(_ sender: NSMenuItem) {
         if let code = sender.representedObject as? String { hear(language: code) }
+    }
+
+    private func screenshotSizeMenu() -> NSMenu {
+        let menu = NSMenu(title: "Screenshot Size")
+        for width in ScreenshotSize.choices(current: Preferences.maxWidth) {
+            let item = menu.addItem(withTitle: ScreenshotSize.title(width), action: #selector(setScreenshotSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = width
+            item.state = Preferences.maxWidth == width ? .on : .off
+        }
+        return menu
+    }
+
+    @objc func setScreenshotSize(_ sender: NSMenuItem) {
+        if let width = sender.representedObject as? Int { look(atMost: width) }
     }
 
     /// Off until the user asks for it: the logs otherwise hold no words and no screenshots.

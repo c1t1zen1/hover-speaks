@@ -54,7 +54,7 @@ Each preference below goes after `defaults write io.holodive.agent`, for example
 | `hiddenSites -array SITE …` | 69 password, bank, tax and health record sites | Websites whose browser window is left out of every screenshot, subdomains included (also in the menu) |
 | `hidePrivateWindows -bool NO` | on | Leave private browser windows out of every screenshot (also in the menu) |
 | `hideNotifications -bool NO` | on | Leave notifications and desktop widgets out of every screenshot (also in the menu) |
-| `maxWidth -int PX` | `1120` | Screenshot width sent to Holo (as precise as 1280 on the click bench, ~150 ms faster) |
+| `maxWidth -int PX` | `1920` | Largest width of the screenshots sent to Holo (**Hover → Screenshot Size**). Up to `1920`, a screen is sent at one pixel per point at most; above it, a Retina screen's own pixels are used too, and `0` sends all of them |
 | `settle -float S` | `1.0` | Max wait for the screen to settle after actions |
 | `settleSustained -bool NO` | on | While waiting for the screen to settle, ignore only what keeps moving (a video, an ad); off, everything that changed in the 0.7 s before an action is ignored, a closing dialog included |
 

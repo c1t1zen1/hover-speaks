@@ -53,7 +53,7 @@ import ImageIO
         /// Start a provisional call while the live screen settles after an action.
         /// Prepare a dependent step during intermediate outcome verification.
         /// Opt in separately from predictions during screen settling.
-        /// Screenshot width sent to the model.
+        /// Screenshot width sent to the model (`ScreenshotSize`).
         public var maxWidth = Preferences.maxWidth
         /// Screenshots kept in context (Holo is trained on 3).
         public var images = 3
@@ -1684,7 +1684,7 @@ import ImageIO
         restAsked = false
         guard chooseBackground(gen) else { return .failed(unavailableApp) }
         observed = executor.background.flatMap(Self.display(of:)) ?? Displays.working()
-        if screen?.displayID != observed || screen?.app != executor.background?.pid, let observed { await startStream(observed) }
+        if let observed, screen?.fits(display: observed, app: executor.background?.pid, maxWidth: settings.maxWidth) != true { await startStream(observed) }
         let guardWindows = !Self.aboutWindows(request) && executor.background == nil
         if guardWindows { windowGuard.snapshot() }
         let pointerStart = executor.input.pointer
@@ -4784,7 +4784,9 @@ import ImageIO
     private func startStream(_ display: CGDirectDisplayID) async {
         guard settings.stream || executor.background != nil else { return }
         let app = executor.background?.pid
-        if let screen, screen.running, screen.displayID == display, screen.app == app { return await screen.shows(pointer: !pointerParked) }
+        if let screen, screen.running, screen.fits(display: display, app: app, maxWidth: settings.maxWidth) {
+            return await screen.shows(pointer: !pointerParked)
+        }
         screen?.stop()
         let s = ScreenStream(display: display, maxWidth: settings.maxWidth, app: app, pointer: !pointerParked)
         if app != nil { backgroundWindows = executor.background?.windowsFrame() }
@@ -5567,7 +5569,7 @@ import ImageIO
             do {
                 let jpeg =
                     source == "screen"
-                    ? try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400).jpeg
+                    ? try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, perPoint: 1).jpeg
                     : try await Camera.snapshot()
                 log?.frame(step * 100 + 1, jpeg)
                 guard let client else { return ("✗ No Holo client.", true, false) }

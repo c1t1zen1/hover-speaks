@@ -23,6 +23,12 @@ In this guide “Hover” means Hover Speaks. It requires an Apple Silicon Mac r
 Return to **Hover → Settings…** with **⌘,** to review permissions, keys and shortcuts.
 **Advanced**, in the same window, has every option and command of the Hover menu.
 From any app, click Hover’s icon at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
+
+**Screenshot Size**, in the Hover menu and in **Advanced**, sets how large the pictures of your screen are. **1920 pixels** is
+the most accurate size measured so far. **1440** and **1120** send less, which can make each step faster, but at 1120 Holo
+missed more small text and small buttons. **2560** and **Native** also send the extra pixels of a Retina screen: slower, and
+not measured yet. A new size counts from your next request; a task under way is stopped.
+
 If the orb asks you to sign in, click it to open **Vault**.
 
 ### Managing your H connection

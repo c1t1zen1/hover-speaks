@@ -56,6 +56,9 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         bounds = CGDisplayBounds(display)
     }
 
+    /// Whether this capture shows what is asked for, at the size asked for (the user may have chosen another one since).
+    func fits(display: CGDirectDisplayID, app: pid_t?, maxWidth: Int) -> Bool { displayID == display && self.app == app && self.maxWidth == maxWidth }
+
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func configuration(pointer: Bool) -> SCStreamConfiguration {
@@ -98,9 +101,8 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
             bounds = CGDisplayBounds(displayID)
         }
         lock.withLock { self.cover = cover }
-        // A display as before (at most one pixel per point); an app's windows up to their Retina sharpness.
-        let scale = min(app == nil ? 1 : Double(cover.filter.pointPixelScale), Double(maxWidth) / Double(size.width))
-        shape = (Int(Double(size.width) * scale), Int(Double(size.height) * scale), sourceRect)
+        let pixels = ScreenshotSize.pixels(size, perPoint: Double(cover.filter.pointPixelScale), maxWidth: maxWidth, window: app != nil)
+        shape = (pixels.width, pixels.height, sourceRect)
         pointerShown = pointer
         let config = configuration(pointer: pointerShown)
         lock.withLock { pixelSize = CGSize(width: config.width, height: config.height) }

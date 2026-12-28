@@ -50,6 +50,7 @@ private struct MenuRow: View {
     /// Submenus where one line is chosen: the button says which.
     private static let choices: Set<Selector> = [
         #selector(AppDelegate.setSpeechEngine(_:)), #selector(AppDelegate.setSpokenInput(_:)), #selector(AppDelegate.setVoiceChoice(_:)),
+        #selector(AppDelegate.setScreenshotSize(_:)),
     ]
 
     var body: some View {

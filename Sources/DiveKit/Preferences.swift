@@ -118,9 +118,12 @@ public enum Preferences {
 
     public static var adaptiveThinking: Bool { store.object(forKey: "adaptiveThinking") as? Bool ?? true }
 
-    /// Largest width of the screenshots sent to Holo. A smaller screen is sent at one pixel per point. At 1120 a step is
-    /// 0.1–0.2 s faster, but Holo misses more small text and small targets on a large screen
-    public static var maxWidth: Int { store.object(forKey: "maxWidth") as? Int ?? 1920 }
+    /// Largest width of the screenshots sent to Holo; 0: every pixel of the display (`ScreenshotSize`, also in the Hover menu). At 1120
+    /// a step is 0.1–0.2 s faster, but Holo misses more small text and small targets on a large screen
+    public static var maxWidth: Int {
+        get { ScreenshotSize.valid(store.object(forKey: "maxWidth") as? Int) }
+        set { store.set(newValue == ScreenshotSize.standard ? nil : newValue, forKey: "maxWidth") }
+    }
 
     public static var stream: Bool { store.object(forKey: "stream") as? Bool ?? true }
 

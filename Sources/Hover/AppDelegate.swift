@@ -647,6 +647,16 @@ import DiveKit
             quiet: true, hold: 3)
     }
 
+    /// The next request looks at the screen at this size. A task under way is stopped: half of its screenshots would have another one.
+    func look(atMost width: Int) {
+        guard width != Preferences.maxWidth else { return }
+        if agent.running { confirm.finish(false); agent.stop("Screenshot size changed") }
+        Preferences.maxWidth = width
+        agent.settings.maxWidth = width
+        buildMenu()
+        orb.say("Screenshots: \(ScreenshotSize.title(width))", quiet: true, hold: 3)
+    }
+
     func stopFromDock() { confirm.finish(false); agent.stop("Stopped from the Dock") }
     func clearInk() { ink.handle(.clear(id: nil)) }
 

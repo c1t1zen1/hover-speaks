@@ -120,6 +120,7 @@
                 NSMenuItem("Speech", menu: speechMenu()),
                 NSMenuItem("Spoken Input", menu: languageMenu()),
                 NSMenuItem("Work in the Background", on: agent.settings.background) { [weak self] in self?.toggleBackground() },
+                NSMenuItem("Screenshot Size", menu: screenshotSizeMenu()),
                 NSMenuItem("Show Live Captions", on: live) { [weak self] in self?.toggleLiveCaptions() },
                 NSMenuItem("Glass Look", on: Preferences.glassLook) { [weak self] in self?.toggleGlassLook() },
                 NSMenuItem("Tools Hover Made", menu: madeToolsMenu()), NSMenuItem("Hidden from Holo", menu: hiddenMenu()), .separator(),
@@ -138,6 +139,12 @@
                 if code.isEmpty { out.append(.separator()) }
             }
             return NSMenu(out)
+        }
+        private func screenshotSizeMenu() -> NSMenu {
+            NSMenu(
+                ScreenshotSize.choices(current: Preferences.maxWidth).map { width in
+                    choice(ScreenshotSize.title(width), on: Preferences.maxWidth == width) { [weak self] in self?.look(atMost: width) }
+                })
         }
         private func speechMenu() -> NSMenu {
             NSMenu(

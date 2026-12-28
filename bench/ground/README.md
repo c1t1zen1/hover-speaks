@@ -27,7 +27,7 @@ The app uses the width in its `maxWidth` setting. Set it with:
 
     defaults write com.c1t1zen.hoverspeaks maxWidth -int 1600
 
-The default is 1120. Also run `tasks.json` at the same width. Change `maxWidth` only if hits rise by at least 5 points on the wide set without a loss on `tasks.json`.
+The default is 1920; **Hover → Screenshot Size** changes it too. Also run `tasks.json` at the same width. Change `maxWidth` only if hits rise by at least 5 points on the wide set without a loss on `tasks.json`.
 
 No results are recorded yet.
 
