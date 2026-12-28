@@ -587,10 +587,64 @@ import ImageIO
 
     /// Voice mode: an open conversation. Hover listens all the time; each turn is a request,
     /// and words said while it works steer the current request.
+    /// While a typed task waits for a yes or a no, the microphone opens for the answer, and the task stays.
     public func startVoice() {
+        if busy, !voiceActive, asks.question != nil, task != nil { return listenForAnswer() }
         lastWasVoice = true
         let continuing = followsUp()
         begin(spoken: true) { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
+    }
+
+    /// The microphone opened or closed (`voiceActive`) beside a typed task, which goes on. With words: why it did not open, or was lost.
+    public var onMicrophone: ((String?) -> Void)?
+
+    /// The microphone joins the typed task that waits for a yes or a no. From then on the task is a request of a voice session like any
+    /// other, and Hover goes on listening after it. The press itself answers nothing.
+    private func listenForAnswer() {
+        guard ears == nil else { return }  // it is opening
+        mouth.stop()  // the question is on the screen too, and the microphone would hear it
+        let gen = generation, typed = task
+        Task { @MainActor [weak self] in
+            var trouble: String?
+            do { try await self?.openMicrophone(gen) } catch { trouble = "\(error)" }
+            guard let self, self.isCurrent(gen) else { return }
+            if let trouble {
+                self.log?.event("microphoneRefused", ["error": trouble])
+                self.ears = nil; self.voice = nil
+                if !self.busy { self.rest() }
+                self.onMicrophone?(trouble)
+                return
+            }
+            self.lastWasVoice = true
+            self.requestText = self.lastTask
+            if self.busy { self.current = typed }
+            self.speechFrom = nil
+            self.listens()
+            if self.mouth.speaking { self.aloud.onSpeaking?(true) }  // answered with a button meanwhile, and Hover says what it does
+            self.onMicrophone?(nil)
+            if !self.busy { self.emit(gen, .listening) }  // the task ended before the microphone was open
+        }
+    }
+
+    /// The shortcut again: the microphone closes, and the typed task it joined goes on. An open question stays open.
+    /// False: no such task is under way, and closing the microphone is a stop.
+    public func closeMicrophone() -> Bool { closeMicrophone(because: nil) }
+
+    private func closeMicrophone(because trouble: String?) -> Bool {
+        guard voiceActive, busy, let typed = current, typed == task else { return false }
+        log?.event("microphoneClosed", [:])
+        ears?.hangUp(); ears = nil
+        voice?.stop(); voice = nil
+        current = nil
+        voiceActive = false; lastWasVoice = false; pushToTalk = false
+        speechFrom = nil; reopened = nil
+        speechRevision &+= 1
+        executor.holdForVoice(false)
+        aloud.userTalks(false)
+        aloud.staysReady(false)
+        aloud.onSpeaking = nil
+        onMicrophone?(trouble)
+        return true
     }
 
     /// Push to talk: Hover hears only while the shortcut is held; releasing it ends the turn.
@@ -949,6 +1003,7 @@ import ImageIO
 
     private func prepareSession(_ gen: Int, task: String, continuing: Bool = false) -> Bool {
         running = true
+        guard rehearsal == nil else { return true }
         let log = TaskLog(task: task); self.log = log; executor.log = log
         guard AXIsProcessTrusted() else {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
@@ -1010,27 +1065,50 @@ import ImageIO
         }
     }
 
+    /// A self-test's work for a request: the permissions, the screen and the monitors of the Mac are left out.
+    var rehearsal: (@MainActor (String, Int) async -> Outcome)?
+
+    /// Nothing is under way, and the microphone is off.
+    private func rest() {
+        running = false
+        endMonitoring()
+        screen?.stop(); screen = nil
+    }
+
     private func typedSession(_ text: String, gen: Int, continuing: Bool = false) async {
-        defer { if isCurrent(gen) { running = false; busy = false; endMonitoring() } }
+        // With the microphone on, the session goes on after the task, or after the words that ended it.
+        defer {
+            if isCurrent(gen), !voiceActive {
+                if ears == nil { rest() }  // else it is opening
+                busy = false
+            }
+        }
         guard prepareSession(gen, task: text, continuing: continuing) else { return }
         let t0 = ProcessInfo.processInfo.systemUptime
-        if let client { Task.detached { await client.warmUp() } }
-        if !backgroundRequested, BackgroundRequest(text) == nil { await returnFocus() }
-        guard isCurrent(gen), !Task.isCancelled else { return }
-        beginMonitoring()
+        if rehearsal == nil {
+            if let client { Task.detached { await client.warmUp() } }
+            if !backgroundRequested, BackgroundRequest(text) == nil { await returnFocus() }
+            guard isCurrent(gen), !Task.isCancelled else { return }
+            beginMonitoring()
+        }
         emit(gen, .thinking)
         // work selects the target before starting capture, including for one-off requests.
-        defer { if isCurrent(gen) { screen?.stop(); screen = nil } }
         busy = true
         costFrom = t0; stepsTaken = 0
         let outcome = await work(text, gen: gen, start: t0, gate: nil)
-        guard isCurrent(gen) else { return }
+        guard isCurrent(gen), !Task.isCancelled else { return }
         if case .aborted = outcome { endedAt = nil } else { endedAt = ProcessInfo.processInfo.systemUptime }
+        if voiceActive {
+            current = nil
+            busy = false
+            if let endedAt { joinAsides(); followUp.ended(at: endedAt) } else { asides.removeAll() }
+        }
         switch outcome {
         case .answered(let a): emit(gen, replyPolicy.completion(a))
         case .failed(let m): fail(gen, m)
         case .aborted: break
         }
+        if voiceActive { emit(gen, .listening) }
         if case .aborted = outcome {} else { tellCost(since: t0, startedAt: t0, gen: gen) }
     }
 
@@ -1063,11 +1141,38 @@ import ImageIO
         requestText = nil
         guard prepareSession(gen, task: "(voice)", continuing: continuing) else { return }
         emit(gen, .connecting)
-        if let client { Task.detached { await client.warmUp() } }
-        if !backgroundRequested { await returnFocus() }
+        if rehearsal == nil {
+            if let client { Task.detached { await client.warmUp() } }
+            if !backgroundRequested { await returnFocus() }
+            guard isCurrent(gen), !Task.isCancelled else { return }
+            guard chooseBackground(gen) else { fail(gen, unavailableApp); return }
+            beginMonitoring()
+        }
+        do { try await openMicrophone(gen) } catch { return fail(gen, "\(error)") }
         guard isCurrent(gen), !Task.isCancelled else { return }
-        guard chooseBackground(gen) else { fail(gen, unavailableApp); return }
-        beginMonitoring()
+        await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
+        guard isCurrent(gen), !Task.isCancelled else { return }
+        listens()
+        emit(gen, .listening)
+    }
+
+    /// The microphone is open.
+    private func listens() {
+        voiceActive = true
+        aloud.staysReady(true)
+        voiceOpenedAt = pushToTalk ? nil : ProcessInfo.processInfo.systemUptime
+        followUp = FollowUp()
+        doubt = Doubt()
+    }
+
+    /// Starts what hears the words, then the microphone. A self-test sets it.
+    var opens: @MainActor (Ears, VoiceIO) async throws -> Void = { ears, voice in
+        try await ears.start()
+        try await voice.start()
+    }
+
+    /// Opens the microphone, and hands what it hears to the session `gen`.
+    private func openMicrophone(_ gen: Int) async throws {
         let ears = Ears()
         let voice = VoiceIO()
         let useMicrophone = { [weak ears] in
@@ -1077,29 +1182,26 @@ import ImageIO
         ears.isCommand = { InstantCommand.parse($0, lenient: false) != nil || LocalIntent.isStop($0) || LocalIntent.forgets($0) }
         self.ears = ears; self.voice = voice
         reopened = nil
-        do {
-            try await ears.start()
-            voice.onBuffer = { [weak ears] buffer in ears?.feed(buffer) }
-            voice.onLevel = { [weak self] level in DispatchQueue.main.async { self?.onLevel?(level) } }
-            voice.onReopened = { [weak self] in
-                DispatchQueue.main.async {
-                    guard let self, self.isCurrent(gen) else { return }
-                    useMicrophone()
-                    self.log?.event("microphoneReopened", [:])
-                }
+        voice.onBuffer = { [weak ears] buffer in ears?.feed(buffer) }
+        voice.onLevel = { [weak self] level in DispatchQueue.main.async { self?.onLevel?(level) } }
+        voice.onReopened = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.isCurrent(gen) else { return }
+                useMicrophone()
+                self.log?.event("microphoneReopened", [:])
             }
-            voice.onLost = { [weak self] why in
-                DispatchQueue.main.async {
-                    guard let self, self.isCurrent(gen) else { return }
-                    self.stop(why)
-                    self.aloud.say(why, as: .error)
-                }
+        }
+        voice.onLost = { [weak self, weak voice] why in
+            DispatchQueue.main.async {
+                guard let self, self.isCurrent(gen), let voice, self.voice === voice else { return }
+                if !self.closeMicrophone(because: why) { self.stop(why) }
+                self.aloud.say(why, as: .error)
             }
-            try await voice.start()
-        } catch {
+        }
+        do { try await opens(ears, voice) } catch {
             ears.stop()
             voice.stop()
-            return fail(gen, "\(error)")
+            throw error
         }
         guard isCurrent(gen), !Task.isCancelled else {
             ears.stop()
@@ -1211,14 +1313,6 @@ import ImageIO
             if said.contains(.answer) { self.wait.readAloud(at: now) }
             if !said.isDisjoint(with: [.answer, .aside]) { self.followUp.ended(at: now) }
         }
-        await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
-        guard isCurrent(gen), !Task.isCancelled else { return }
-        voiceActive = true
-        aloud.staysReady(true)
-        voiceOpenedAt = pushToTalk ? nil : ProcessInfo.processInfo.systemUptime
-        followUp = FollowUp()
-        doubt = Doubt()
-        emit(gen, .listening)
     }
 
     /// The words stopped changing: start the request now, its actions held until the turn ends.
@@ -1666,6 +1760,7 @@ import ImageIO
     /// Sets up a request on the right display, then puts the user's windows and pointer back.
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
+        if let rehearsal { return await rehearsal(request, gen) }
         aloud.getReady(for: request)
         changed = false
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
