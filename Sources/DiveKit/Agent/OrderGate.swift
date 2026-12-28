@@ -248,7 +248,7 @@ enum OrderGate {
 struct OrderWait {
     /// What the user was told last, or the question about an order that is still open.
     var reply = ""
-    private var askedAt: TimeInterval = 0
+    private(set) var askedAt: TimeInterval = 0
     /// A question about the order was answered since: "okay" may be for that answer.
     private var explained = false
     /// The button has been pressed. A yes covers one order: the next one needs a new question and a new yes.

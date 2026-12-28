@@ -9,7 +9,7 @@ public struct LeftAlone: Equatable, Sendable {
         case unsure
         /// No model said whether they were.
         case unchecked
-        /// A yes that could place an order, and may have been for someone else. Only a new yes, checked again, counts.
+        /// A yes that would let an order or a sensitive action go, and may be anyone's. Only one that names Hover counts (`UserAsk.isOwn`).
         case order
     }
 

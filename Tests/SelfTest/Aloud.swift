@@ -214,7 +214,7 @@ func voiceChoiceChecks() {
         agent.stop(nil)
         return (given, silent)
     }
-    let over = await asking("yes", after: true), under = await asking("yes", after: false), no = await asking("no", after: false)
+    let over = await asking("Hover, yes", after: true), under = await asking("yes", after: false), no = await asking("no", after: false)
     check(over.answer == .yes, "a yes after the question: \(over.answer.map { "\($0)" } ?? "none")")
     check(under.answer == nil, "a yes under the question is none: \(under.answer.map { "\($0)" } ?? "none")")
     check(under.silent.apple.sentences.count == 2, "and it is asked once more: \(under.silent.apple.sentences)")

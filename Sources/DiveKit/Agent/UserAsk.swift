@@ -115,6 +115,31 @@ import Foundation
         words.replacingOccurrences(of: name, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
+    /// The name at the start of an answer, as speech recognition may write it instead.
+    private static let misheard =
+        #"^\W*(?:(?:ok|okay|hey)\W+)?(?:(?:hoover|hovers|over)\b|ホーバー|ホバー|호버|होवर|हॉवर|हूवर|هوفر)[,.!:、。،]?\s*"#
+
+    /// The words of an answer that names Hover, without the name. Nil: it does not.
+    static func called(_ words: String) -> String? {
+        // "Hey Hover, sí": the greeting is no part of the answer. "Okay, Hover" is one.
+        if names(words) {
+            return withoutName(words).replacingOccurrences(of: #"^\W*(?:hey|ok|okay)\W+(?=\w)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        // It gives the words without their marks, and "yes?" is no yes.
+        if let rest = Agent.addressed(words) { return PlainYes.marked(words).contains("?") ? rest + "?" : rest }
+        guard let name = words.range(of: misheard, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        return String(words[name.upperBound...])
+    }
+
+    /// How long after the shortcut that opens the microphone the words are the answer it was pressed for (s).
+    static let answerWindow: TimeInterval = 10
+
+    /// Whether a yes that the microphone heard is surely the user's own. An open microphone hears the whole room: a video, a call, somebody
+    /// else. So the yes names Hover, or the user holds the shortcut (`held`), or pressed it to answer (`openedAt`, after the question).
+    static func isOwn(_ words: String, held: Bool, openedAt: TimeInterval?, saidAt: TimeInterval, askedAt: TimeInterval) -> Bool {
+        held || called(words) != nil || openedAt.map { $0 >= askedAt && saidAt - $0 < answerWindow } ?? false
+    }
+
     /// What words that are no plain yes or no answer to `question`, as Holo reads them. Nil: something else, not sure, or no model answers.
     static func understood(_ words: String, question: String, client: HoloClient, pool: ModelPool) async -> Bool? {
         let prompt =
@@ -129,23 +154,5 @@ import Foundation
         // A bare letter cannot show how sure the model is: it can hold an action back, never let one go.
         if p["A", default: 0] >= 0.9 { return choice.measured ? true : nil }
         return p["B", default: 0] >= 0.5 ? false : nil
-    }
-
-    /// Hands-free, whether a yes heard in the room answers `question`. A yes to a risky action needs more certainty than small talk, whatever
-    /// that threshold is. No answer from any model is no yes.
-    static func isMeant(
-        _ words: String, question: String, app: String?, threshold: Double, client: HoloClient, pool: ModelPool
-    ) async -> (yes: Bool, verdict: Decide.Verdict?) {
-        if names(words) { return (true, nil) }
-        let verdict = try? await Decide.yes(heard(words, question: question, app: app), client: client, pool: pool)
-        return (verdict.map { $0.measured && $0.yes >= max(0.5, threshold) } ?? false, verdict)
-    }
-
-    /// Hands-free, the microphone hears the whole room: whether this yes is the answer to that question.
-    static func heard(_ words: String, question: String, app: String?) -> String {
-        "An assistant operates the user's Mac and has just asked the user, on the screen: “\(question)” It waits for a yes or a no before it goes on."
-            + (app.map { "\nThe app in front: \($0)." } ?? "")
-            + "\nThe microphone is always on in an open-plan office. It heard: “\(words)”"
-            + "\nIs this the user's answer to the assistant, saying yes?"
     }
 }

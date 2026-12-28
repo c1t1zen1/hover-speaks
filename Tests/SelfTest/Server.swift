@@ -76,22 +76,10 @@ final class SimulatedServer: URLProtocol {
     }
 }
 
-/// A yes to the total of an order counts only once a model says that it is for Hover, or when it names Hover.
-@MainActor private func spokenYesChecks(_ client: HoloClient) async {
+/// Words that are no plain yes or no: Holo reads them, and only a clear yes is one.
+@MainActor private func readAnswerChecks(_ client: HoloClient) async {
     defer { SimulatedServer.tokens = nil; _ = SimulatedServer.asked() }
     let spare = "holo4-35b-a3b"
-    for (words, models, expected, calls) in [
-        ("Yes", [HoloModels.main: 0.9], true, 1), ("Yes", [HoloModels.main: 0.45], false, 1), ("Yes", [spare: 0.9], true, 3), ("Yes", [spare: 0.1], false, 3),
-        ("Yes", [:], false, 3), ("Hover, yes", [:], true, 0), ("Oui Hover", [:], true, 0),
-    ] as [(String, [String: Double], Bool, Int)] {
-        SimulatedServer.tokens = models.mapValues { ["Yes": $0, "No": 1 - $0] }
-        _ = SimulatedServer.asked()
-        let pool = ModelPool(HoloModels.hosted, limit: 10)
-        let meant = await UserAsk.isMeant(words, question: "Place the order?", app: nil, threshold: 0.2, client: client, pool: pool).yes
-        let asked = SimulatedServer.asked().count
-        check(meant == expected && asked == calls, "“\(words)” with \(models): \(meant), \(asked) calls")
-    }
-    // Words that are no plain yes or no: Holo reads them, and only a clear yes is one.
     for (p, expected) in [(["A": 0.95, "C": 0.05], true), (["A": 0.8, "C": 0.2], nil), (["B": 0.7, "C": 0.3], false), (["C": 0.9, "A": 0.1], nil)]
         as [([String: Double], Bool?)]
     {
@@ -141,7 +129,7 @@ final class SimulatedServer: URLProtocol {
         check(others.count == 4 && Set(others) == ["api.hcompany.ai"], "so are a yes or no question and the warm-up: \(others)")
     }
 
-    await spokenYesChecks(client)
+    await readAnswerChecks(client)
 
     // An account that Europe accepted: Europe first, then the US until Europe has had time to recover.
     let saved = Preferences.server

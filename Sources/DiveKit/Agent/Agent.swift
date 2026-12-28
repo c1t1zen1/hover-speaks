@@ -230,7 +230,7 @@ import ImageIO
         executor.onStatus = { [weak self] s in self?.noteAction(s) }
         executor.onSay = { [weak self] s in self?.onPhase?(.said(s)) }
         executor.onConfirm = { [weak self, guardrail] text, point in
-            self?.aloud.say(text, as: .question)
+            self?.speak((text, false), needsName: self?.hearsRoom ?? false)
             defer { self?.aloud.answered() }
             return await guardrail.asks.ask(.init(text: text, detail: "", point: point, french: false, effect: nil)) == .yes
         }
@@ -512,6 +512,7 @@ import ImageIO
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
         wordsAt = saidAt
+        requestIsOwn = true
         lastTask = text; lastWasVoice = false
         // A reply to Hover's own question needs the conversation it was asked in, however late it comes.
         let answers = ReplyPolicy.asksBack(wait.reply) && (OrderGate.approves(text) || !Self.isNewTask(text))
@@ -725,6 +726,7 @@ import ImageIO
         if !noAnswer, answersQuestion(text, otherwise: { [weak self] in self?.steer(text, saidAt: saidAt, noAnswer: true) }) { return }
         if gate != nil { abortSpeculation() }
         guard running, busy else {
+            requestIsOwn = !noAnswer  // what the microphone heard comes here with `noAnswer`
             if voiceActive { request(text, gate: nil, saidAt: saidAt) } else { start(text, saidAt: saidAt) }
             return
         }
@@ -790,7 +792,7 @@ import ImageIO
             } else if self.busy, self.taskEpoch == epoch {
                 self.apply(kind, to: text)
             } else if kind != .none {
-                self.steer(text, saidAt: saidAt)  // that task is over: the words are for what runs now, or a request of their own
+                self.steer(text, saidAt: saidAt, noAnswer: spoken)  // that task is over: the words are for what runs now, or a request of their own
             }
         }
     }
@@ -1395,7 +1397,7 @@ import ImageIO
         }
         if !noAnswer,
             answersQuestion(
-                text, early: early || from < asks.askedAt,
+                text, early: early || from < asks.askedAt, own: isOwn(text, saidAt: from, askedAt: asks.askedAt),
                 otherwise: { [weak self] in
                     self?.speechFrom = from
                     self?.turn(spoken, gen: gen, noAnswer: true)
@@ -1420,6 +1422,7 @@ import ImageIO
             if Self.intentKey(gate.text) == Self.intentKey(text) {
                 log?.event("speculationKept", ["spoken": gate.text])
                 turnEnd = now
+                requestIsOwn = isOwn(text, saidAt: from, askedAt: wait.askedAt)
                 release(gate, for: text, spoken: spoken, gen: gen, after: addressed(text, saidAt: from, gen: gen))
                 return
             }
@@ -1438,11 +1441,12 @@ import ImageIO
                 if backgroundOrder {
                     $0.beginTurn(text, spoken: spoken, gen: gen, after: nil)
                 } else {
-                    $0.steer(text, saidAt: from)
+                    $0.steer(text, saidAt: from, noAnswer: true)  // `answersQuestion` has had these words
                 }
             }
             return
         }
+        requestIsOwn = isOwn(text, saidAt: from, askedAt: wait.askedAt)
         beginTurn(text, spoken: spoken, gen: gen, after: addressed(text, saidAt: from, gen: gen), saidAt: from)
     }
 
@@ -1513,7 +1517,27 @@ import ImageIO
         onAside?(.leftAlone(left))
         aloud.userTalks(false)
         if left.asks { aloud.say(Phrases.notice(left).text, as: .question) }
+        guard reason == .order else { return }
+        // Once for each question: the room may go on saying yes.
+        let asked = asks.question == nil ? wait.askedAt : asks.askedAt
+        guard asked != toldNameFor else { return }
+        toldNameFor = asked
+        let french = asks.question?.french ?? Phrases.french
+        aloud.say(Phrases.nameFirst(french: french).said, as: .question, french: french)
     }
+    /// When the question was asked whose answer Hover last explained.
+    private var toldNameFor: TimeInterval?
+
+    /// The microphone hears whoever talks, not only the user holding the shortcut.
+    private var hearsRoom: Bool { voiceActive && ears?.handsFree != false }
+
+    /// Whether a yes in these spoken words is the user's own answer to what was asked at `askedAt`. In wake word mode, words without the name
+    /// have been left out before.
+    private func isOwn(_ text: String, saidAt: TimeInterval, askedAt: TimeInterval) -> Bool {
+        UserAsk.isOwn(text, held: pushToTalk || settings.wakeWord, openedAt: voiceOpenedAt, saidAt: saidAt, askedAt: askedAt)
+    }
+    /// So for the request under way: a yes that may be anyone's sends no message and places no order.
+    private(set) var requestIsOwn = true
 
     /// The user's turn is over. Unless it silenced Hover, what waited for it is said now: these words were for someone else.
     private func letSpeak() {
@@ -1538,19 +1562,17 @@ import ImageIO
     /// The hosted hands-free check overlaps inference: why these words are not for Hover, or nil when they are. A failed check never
     /// authorizes an action.
     private func addressed(_ text: String, saidAt: TimeInterval, gen: Int) -> Task<LeftAlone.Reason?, Never>? {
+        let orders =
+            (!busy || gate != nil)
+            && wait.order(at: saidAt).map { OrderGate.approves(text) && OrderGate.sameLanguage(text, as: $0) } ?? false
+        if orders, !isOwn(text, saidAt: saidAt, askedAt: wait.askedAt) { return Task { .order } }
         let sure = certain(text, saidAt: saidAt)
         if sure || followUp.covers(saidAt, wait) {
             followUp.took(sure: sure)
             return nil
         }
-        guard settings.addressedCheck, !pushToTalk, !settings.wakeWord, let client else { return nil }
+        guard !orders, settings.addressedCheck, !pushToTalk, !settings.wakeWord, let client else { return nil }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
-        if !busy || gate != nil, let order = wait.order(at: saidAt), OrderGate.approves(text), OrderGate.sameLanguage(text, as: order) {
-            return Task { @MainActor [weak self] in
-                guard let self else { return .order }
-                return await self.isMeant(text, question: order, client: client) ? nil : .order
-            }
-        }
         // Once an answer is accepted, its task runs and the question is closed.
         let asked = busy && gate == nil ? nil : wait.question(at: saidAt)
         let question = Decide.addressedQuestion(
@@ -2668,22 +2690,39 @@ import ImageIO
         return Task.isCancelled || !isCurrent(gen) ? .aborted : nil
     }
 
-    private func speak(_ words: (text: String, french: Bool)) { aloud.say(words.text, as: .question, french: words.french) }
+    private func speak(_ words: (text: String, french: Bool), needsName: Bool = false) {
+        // Aloud the first time only: an answer given meanwhile would come too early. The screen shows it each time.
+        let explains = needsName && !toldName
+        if explains { toldName = true }
+        aloud.say(words.text + (explains ? " " + Phrases.nameFirst(french: words.french).said : ""), as: .question, french: words.french)
+    }
+    /// Hover has said once how to say yes.
+    private var toldName = false
 
     // MARK: the user's yes before an effect
 
-    /// Words said or typed while the question that holds an action is shown. Plain words answer at once; Holo reads the others. Who speaks is
-    /// not checked. `early`: they began before the question was over, so a yes is none, and Hover asks once more. `otherwise`: they were no answer.
-    private func answersQuestion(_ text: String, early: Bool = false, otherwise: @escaping @MainActor () -> Void) -> Bool {
+    /// Words said or typed while the question that holds an action is shown. Plain words answer at once; Holo reads the others. `early`: they
+    /// began before the question was over, so a yes is none, and Hover asks once more. `own`: a yes in them is surely the user's (`isOwn`);
+    /// one that is not lets nothing go. A no counts from anyone. `otherwise`: they were no answer.
+    private func answersQuestion(_ text: String, early: Bool = false, own: Bool = true, otherwise: @escaping @MainActor () -> Void) -> Bool {
         guard let question = asks.question else { return false }
         func tooEarly() {
             log?.event("tooEarly", ["text": text])
             executor.holdForVoice(false)
             aloud.askAgain()
         }
-        if let yes = UserAsk.reads(text, to: question.effect, question: question.text) {
+        func needsName() {
+            executor.holdForVoice(false)
+            leaveAlone(text, .order)
+        }
+        let said = UserAsk.called(text) ?? text
+        if let yes = UserAsk.reads(said, to: question.effect, question: question.text) {
             if yes, early {
                 tooEarly()
+                return true
+            }
+            if yes, !own {
+                needsName()
                 return true
             }
             aloud.taken()
@@ -2698,7 +2737,7 @@ import ImageIO
         }
         let gen = generation
         Task { @MainActor [weak self, pool] in
-            let yes = await UserAsk.understood(text, question: question.text, client: client, pool: pool)
+            let yes = await UserAsk.understood(said, question: question.text, client: client, pool: pool)
             guard let self, self.isCurrent(gen) else { return }
             self.log?.event("guardrailRead", ["text": text, "answer": yes.map { $0 ? "yes" : "no" } ?? "other"])
             guard let yes, self.asks.question == question else {
@@ -2707,18 +2746,12 @@ import ImageIO
                 return
             }
             if yes, early { return tooEarly() }
+            if yes, !own { return needsName() }
             self.aloud.taken()
             self.executor.holdForVoice(false)
             self.asks.answer(yes)
         }
         return true
-    }
-
-    private func isMeant(_ text: String, question: String, client: HoloClient) async -> Bool {
-        let (yes, verdict) = await UserAsk.isMeant(
-            text, question: question, app: lastOtherApp?.localizedName, threshold: settings.addressedThreshold, client: client, pool: pool)
-        log?.event("guardrailHeard", metrics: .init(ms: verdict?.ms, p: verdict?.yes, matched: yes), debug: ["text": text])
-        return yes
     }
 
     /// The checked call, held until the user agrees when it has an effect. Nil: it goes.
@@ -2805,7 +2838,7 @@ import ImageIO
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
         var scene = ActionGuard.Scene(request: words, app: executor.background?.name ?? front?.localizedName, frame: frame)
         scene.background = executor.background != nil
-        scene.agreedToSend = steerLog.isEmpty && SendRule.agreed(words, reply: wait.reply)
+        scene.agreedToSend = requestIsOwn && steerLog.isEmpty && SendRule.agreed(UserAsk.called(words) ?? words, reply: wait.reply)
         if settings.judgeRisky, let client {
             scene.judge = { [weak self] action, crop in
                 guard let self else { return nil }
@@ -2825,8 +2858,9 @@ import ImageIO
         }
         scene.announce = { [weak self] question in
             guard let self else { return }
-            self.emit(gen, .asks(question.text + "\n" + question.detail))
-            self.speak((question.text, question.french))
+            let needsName = self.hearsRoom, how = needsName ? Phrases.nameFirst(french: question.french).shown : ""
+            self.emit(gen, .asks([question.text, question.detail, how].filter { !$0.isEmpty }.joined(separator: "\n")))
+            self.speak((question.text, question.french), needsName: needsName)
         }
         scene.again = { [weak self] in
             guard let self else { return nil }
@@ -4475,7 +4509,8 @@ import ImageIO
 
     /// Nil when the request is a yes to the total Hover said, and so is anything the user has said since.
     private func orderHeld(_ request: String, on frame: Frame, _ held: String) async -> String? {
-        let words = request.components(separatedBy: "\n(Before this").first ?? request
+        guard requestIsOwn else { return held }
+        let first = request.components(separatedBy: "\n(Before this").first ?? request, words = UserAsk.called(first) ?? first
         func refusal(_ screen: Data) async -> String? {
             let shown = await screenText(screen).whole().map(\.text).joined(separator: "\n")
             let said = ([words, steerLog] + steering).joined(separator: " ")

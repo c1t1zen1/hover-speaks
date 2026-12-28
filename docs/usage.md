@@ -112,7 +112,7 @@ Click the orb to see the request in progress and the ones before it, or to quit 
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
 carries on. Moving the pointer, scrolling, clicking or typing pauses it (below). Check the result before retrying an edit.
 
-Before it sends, deletes, buys, publishes or shares something, Hover asks and waits: say “yes” or “no”, type it, or use the buttons
+Before it sends, deletes, buys, publishes or shares something, Hover asks and waits: say “Hover, yes” or “no”, type it, or use the buttons
 under the orb; a ring marks where Hover is about to act. Other words correct the task. When you typed the request and the
 microphone is off, ⌃H opens it for your answer and the task waits; ⌃H again closes it, and neither press is a yes. On your bank's site or in a password manager it asks you to do the next steps, and
 goes on once you have left. See [what Hover asks before it acts](guardrails.md).

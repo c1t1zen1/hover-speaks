@@ -53,6 +53,14 @@ import Foundation
         }
     }
 
+    /// How to say yes when the microphone hears the whole room. Read aloud, it holds neither Hover's name nor a yes: the microphone could
+    /// take Hover's own voice for the answer.
+    nonisolated static func nameFirst(french: Bool) -> (shown: String, said: String) {
+        french
+            ? ("Dites « Hover, oui », ou cliquez.", "Commencez votre réponse par mon nom.")
+            : ("Say “Hover, yes”, or click.", "Start your answer with my name.")
+    }
+
     private static func inFrench(_ left: LeftAlone) -> Bool { SpokenLanguage.of(left.words).map { $0 == "fr" } ?? french }
 
     nonisolated static func inFrench(_ english: String) -> String {
