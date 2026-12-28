@@ -11,7 +11,8 @@ the request already asked for it. Answer by voice, in the text field, or with th
 
 A spoken **yes** counts only if it began after the question had been read to its end. One that began earlier does nothing,
 and Hover asks once more. A typed yes and the buttons count at any time. Holding the push-to-talk shortcut silences Hover,
-and what you then say counts. Unless [you can talk over Hover](speech.md#talking-over-hover), the microphone is closed
+and what you then say counts. So does ⌃H when you typed the request and the microphone is off: it opens for your answer, and the
+task waits. ⌃H again closes it, and the question stays open: neither press, nor silence, is a yes. Unless [you can talk over Hover](speech.md#talking-over-hover), the microphone is closed
 while it reads, so neither “yes” nor “no” is heard until it has finished.
 
 There is no setting to turn this off.

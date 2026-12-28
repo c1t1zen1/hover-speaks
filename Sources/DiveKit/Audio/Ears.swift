@@ -188,6 +188,13 @@ public final class Ears: @unchecked Sendable {
         }
     }
 
+    /// Stops, and the words still being transcribed reach nobody (main queue): what they were for goes on without them.
+    func hangUp() {
+        onPartial = nil; onStable = nil; onTurn = nil
+        onSpeechStart = nil; onSpeechDropped = nil; onUnanswered = nil
+        stop()
+    }
+
     /// Microphone buffers in their native format (audio thread).
     public func feed(_ buffer: AVAudioPCMBuffer) {
         guard listening else { return }

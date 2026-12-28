@@ -79,6 +79,19 @@ import DiveKit
             guard let self, self.agent.voiceActive else { return }
             self.userSpeech(speaking)
         }
+        // The microphone joined a typed task that asks for a yes, or left it: the task and its question go on.
+        agent.onMicrophone = { [weak self] trouble in
+            guard let self else { return }
+            let on = self.agent.voiceActive
+            self.userSpeaking = false
+            self.orb.micState = on ? .listening : .off
+            self.listenForStop()
+            let asks = self.agent.asks.question != nil
+            // With live captions, what a notice leaves behind is the last step, not the question.
+            if self.live, asks, trouble == nil { return self.orb.say("Waiting for you", detail: on ? "say yes or no" : nil) }
+            let told = !on ? "Mic off · ⌃H to talk" : asks ? "Listening for your answer" : "Listening"
+            self.orb.say(trouble ?? told, quiet: true, hold: trouble == nil ? 2.5 : 6)
+        }
         // Closing a question lets it go; the orb keeps it.
         answerBubble.onClose = { [weak self] in
             guard let self, self.question else { return }
@@ -687,9 +700,11 @@ import DiveKit
         return Terms.accepted
     }
 
-    /// Both ⌃H and ⌃⌥V toggle listening.
+    /// Both ⌃H and ⌃⌥V toggle listening. A typed task that waits for a yes or a no is not stopped by either press: the first
+    /// opens the microphone for the answer, the second only closes it.
     func toggleVoice() {
         if agent.voiceActive {
+            if agent.closeMicrophone() { return }
             answerBubble.dismiss()
             confirm.finish(false); agent.stop(nil); companion.finish()
             orb.state = .waiting; orb.ink = .steel
