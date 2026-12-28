@@ -2,7 +2,8 @@ import Foundation
 
 /// Holo's desktop tools (the names H's own desktop agent uses), and their translation into
 /// Hover command lines for the Executor. Coordinates are Holo's native [0, 1000] grid over
-/// the screenshot it saw, which is also the Executor's grid: no conversion.
+/// the screenshot it saw, which is also the Executor's grid: no conversion. The client has already
+/// put the points of a model that counts another way on it (`ClickScale`).
 public enum HoloTools {
     public struct Step: Equatable {
         /// Command lines for the Executor (empty for `answer`).
@@ -56,7 +57,7 @@ public enum HoloTools {
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         var skip: Set<String> = []
         if displays < 2 { skip.insert("look_at_display") }
-        if !has(["zoom", "map", "where i am", "image", "photo", "picture"]) { skip.insert("zoom") }
+        if !has(["zoom", "map", "google earth", "street view", "where i am", "image", "photo", "picture"]) { skip.insert("zoom") }
         if !has(["copy", "screenshot", "capture", "snapshot", "paste", "put it in"]) { skip.formUnion(["copy_part", "copy_region"]) }
         if !wantsTable(request) { skip.insert("copy_table") }
         if !has(["end", "bottom", "top"]) { skip.insert("scroll_to_end") }
@@ -67,8 +68,15 @@ public enum HoloTools {
         if !SpokenLanguage.readable(request) { skip.subtract(["zoom", "copy_part", "copy_region", "copy_table", "scroll_to_end"]) }
         if !spreadsheet { skip.formUnion(Spreadsheet.tools) }
         if !finder { skip.formUnion(FinderFiles.tools) }
+        #if os(Windows)
+            let schemas = here
+        #endif
         return schemas.filter { !skip.contains((($0["function"] as? [String: Any])?["name"] as? String) ?? "") }
     }
+
+    #if os(Windows)
+        private static let here = schemas.map { WindowsWords.here(tool: $0) as? [String: Any] ?? $0 }
+    #endif
 
     public static let schemas: [[String: Any]] = [
         tool(
@@ -251,7 +259,21 @@ public enum HoloTools {
             ["content": ["type": "string", "description": "The answer content"]], ["content"]),
     ]
 
-    public static func translate(name: String, args: [String: Any]) -> Step {
+    /// A point of the grid. Up to 10 beyond an edge is rounding and goes to the edge; further out is no place on the screenshot.
+    static func onScreen(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
+        guard (-10...1010).contains(x), (-10...1010).contains(y) else { return nil }
+        return (min(1000, max(0, x)), min(1000, max(0, y)))
+    }
+
+    /// What the model is told of such a point, so that it can put it right.
+    static func offScreen(_ x: Double, _ y: Double, grid: Bool) -> String {
+        guard grid else { return "That point is not on the screenshot." }  // the numbers are not the model's own
+        func number(_ value: Double) -> String { value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(value) }
+        return "x and y go from 0 to 1000 across the screenshot; \(number(x)),\(number(y)) is not on it."
+    }
+
+    /// `grid`: the model wrote these points itself, and not in another scale.
+    public static func translate(name: String, args: [String: Any], grid: Bool = true) -> Step {
         var step = Step()
         func num(_ key: String) -> Double? {
             if let d = args[key] as? Double { return d }
@@ -265,6 +287,11 @@ public enum HoloTools {
         }
         let what = (args["element"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         func caption(_ verb: String) -> String { what.map { "\(verb) · \($0)" } ?? verb }
+
+        // Never a click at the edge in place of a point that is not on the screen, nor a drag to it.
+        for (kx, ky) in [("x", "y"), ("x1", "y1"), ("x2", "y2")] {
+            if let x = num(kx), let y = num(ky), onScreen(x, y) == nil { step.error = offScreen(x, y, grid: grid); return step }
+        }
 
         switch name {
         case "click", "double_click", "right_click":
@@ -406,6 +433,11 @@ public enum HoloTools {
     ]
 
     static func destructive(_ combo: String) -> String? {
+        #if os(Windows)
+            if let found = WindowsKeys.destructive(combo) { return found.label }
+            // Ctrl+H and Ctrl+M hide nothing there.
+            if ["cmd+h", "cmd+m", "cmd+alt+h"].contains(combo) { return nil }
+        #endif
         let keys = Set(combo.split(separator: "+").map(String.init))
         return shortcuts.first { $0.keys == keys }?.label
     }
@@ -418,7 +450,11 @@ public enum HoloTools {
 
     /// The request asks for what the shortcut with this label does.
     static func asked(_ label: String, _ reading: RequestReading) -> Bool {
-        shortcuts.first { $0.label == label }?.asked.map(reading.has) ?? false
+        #if os(Windows)
+            // The same label whichever way it is asked for.
+            if label == "Minimize the window" { return reading.has(.close) }
+        #endif
+        return shortcuts.first { $0.label == label }?.asked.map(reading.has) ?? false
     }
 
     /// Words of controls whose click cannot be taken back.
@@ -464,6 +500,12 @@ public enum HoloTools {
         } else {
             return nil
         }
+        #if os(Windows)
+            parts = parts.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            guard !parts.isEmpty else { return nil }
+            // With ⌘ in it, it is spelled as Hover's own code does already.
+            if !parts.contains(where: ["cmd", "command", "⌘"].contains) { return WindowsKeys.shared(parts) }
+        #endif
         let alias = [
             "command": "cmd", "⌘": "cmd", "meta": "cmd", "super": "cmd", "control": "ctrl", "⌃": "ctrl", "option": "alt", "opt": "alt", "⌥": "alt",
             "⇧": "shift", "enter": "return", "esc": "escape", "backspace": "delete", "arrowup": "up",

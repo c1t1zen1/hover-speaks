@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks on a real screen that what is hidden from Holo stays out of its screenshots.
-# With guardrails: that real clicks and keys with an effect wait for the user (Guardrails.swift).
+# With guardrails: that real clicks and keys with an effect wait for the user (Guardrails.swift), and that Hover's pointer
+# draws in each of its looks (Pointer.swift).
 #   Tests/Hidden/run.sh safari|chrome|firefox|notifications|guardrails
 # It opens windows and edits /etc/hosts, so it runs only on a CI Mac.
 set -euo pipefail
@@ -13,5 +14,5 @@ FLAGS=(-sdk "$(xcrun --show-sdk-path)" -swift-version 5 -target arm64-apple-maco
 swiftc "${FLAGS[@]}" -module-name DiveKit -parse-as-library -emit-module -emit-module-path .build/hidden/DiveKit.swiftmodule \
   -emit-library -static -o .build/hidden/libDiveKit.a $(find Sources/DiveKit -name '*.swift')
 swiftc "${FLAGS[@]}" -module-name HiddenTest -I .build/hidden -L .build/hidden -lDiveKit -o .build/hidden/test Tests/Hidden/*.swift \
-  Sources/Hover/Orb/*.swift Sources/Hover/Style.swift  # the question under the orb
+  Sources/Hover/Orb/*.swift Sources/Hover/Style.swift Sources/Hover/FrameLink.swift Sources/Hover/Companion.swift  # the question under the orb, the pointer
 .build/hidden/test "$1" "$OUT"

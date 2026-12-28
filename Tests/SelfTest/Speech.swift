@@ -19,6 +19,14 @@ import Foundation
         var steps: [CaptureHealth.Step] = []
         for i in 0...CaptureHealth.attempts { steps.append(h.check(now: 109 + Double(i), intact: false)) }
         check(steps.dropLast().allSatisfy { $0 == .reopen } && steps.last == .lost, "after several failures it is lost")
+        // A Bluetooth headset was seen to take 3.4 s to open: longer than a silent microphone is given.
+        var slow = CaptureHealth(now: 100)
+        check(slow.check(now: 101, intact: false) == .reopen, "a headset that changed its mode")
+        slow.opened(at: 105)
+        check(slow.check(now: 105.1, intact: true) == .fine, "opening took long: it still gets time for its first sound")
+        check(slow.check(now: 108.5, intact: true) == .reopen, "but no more than that")
+        for i in 0..<CaptureHealth.attempts - 2 { _ = slow.check(now: 109 + Double(i), intact: false); slow.opened(at: 109.5 + Double(i)) }
+        check(slow.check(now: 120, intact: false) == .lost, "opening alone is no sign of life: it is still given up")
     }
 
     do {

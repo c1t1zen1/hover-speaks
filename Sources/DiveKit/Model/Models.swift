@@ -47,7 +47,7 @@ public enum HoloModels {
 
     /// The profile of a model id: its own endpoint, else the user's server (`server`), else H.
     public static func profile(_ id: String, server: URL? = ModelServer.current.base) -> ModelProfile {
-        let base = overrides[id].flatMap(url) ?? server ?? URL(string: HoloClient.defaultBaseURL)!
+        let base = overrides[id].flatMap(url).flatMap { LocalOnly.allows($0) ? $0 : nil } ?? server ?? URL(string: HoloClient.defaultBaseURL)!
         // "auto" on this Mac or network (a bare vLLM or llama.cpp reads the model's own format); "required" elsewhere.
         let toolChoice = Preferences.toolChoice ?? ServerAddress.toolChoice(base)
         return ModelProfile(id: id, title: titles[id] ?? id, baseURL: base, toolChoice: toolChoice)

@@ -16,9 +16,25 @@ public struct Frame: Sendable {
     }
 
     public func point(_ x: Double, _ y: Double) -> CGPoint {
-        CGPoint(
-            x: bounds.minX + min(bounds.width - 1, bounds.width * x / 1000),
-            y: bounds.minY + min(bounds.height - 1, bounds.height * y / 1000))
+        // To a twentieth of a point: a page cuts 640.997 down to 640, a whole pixel beside the middle that was meant.
+        func whole(_ value: Double) -> Double { (value * 20).rounded() / 20 }
+        return CGPoint(
+            x: bounds.minX + whole(min(bounds.width - 1, bounds.width * x / 1000)), y: bounds.minY + whole(min(bounds.height - 1, bounds.height * y / 1000)))
+    }
+
+    /// The same place as `point` reads it, not the nearest of a thousand: on a wide display one unit is more than a tiny button's half.
+    public func place(_ p: CGPoint) -> (x: Double, y: Double)? {
+        guard bounds.contains(p) else { return nil }
+        return ((p.x - bounds.minX) / bounds.width * 1000, (p.y - bounds.minY) / bounds.height * 1000)
+    }
+
+    /// A place as a command's "X,Y", with two decimals at most.
+    static func written(_ place: (x: Double, y: Double)) -> String {
+        func short(_ value: Double) -> String {
+            let value = (value * 100).rounded() / 100
+            return value == value.rounded() ? String(Int(value)) : String(value)
+        }
+        return short(place.x) + "," + short(place.y)
     }
 
     public func grid(_ p: CGPoint) -> (x: Int, y: Int)? {
@@ -60,18 +76,22 @@ public enum ScreenCapture {
     }
 
     /// Captures the display without what is hidden from Holo (`ScreenCover`) and Hover's own windows (HUD, cursor, panel).
-    public static func capture(display id: CGDirectDisplayID, maxWidth: Int = 1440, includeOwnWindows: Bool = false, pointer: Bool = true) async throws -> Frame
-    {
+    /// `maxWidth`: see `ScreenshotSize`. `perPoint`: at most this many pixels per point, instead of all that the display has.
+    public static func capture(
+        display id: CGDirectDisplayID, maxWidth: Int = 1440, perPoint: Double = .infinity, includeOwnWindows: Bool = false, pointer: Bool = true
+    ) async throws -> Frame {
         guard CGPreflightScreenCaptureAccess() else { throw ScreenError.permission }
         for _ in 0..<3 {
-            let (frame, cover) = try await shoot(display: id, maxWidth: maxWidth, includeOwnWindows: includeOwnWindows, pointer: pointer)
+            let (frame, cover) = try await shoot(display: id, maxWidth: maxWidth, perPoint: perPoint, includeOwnWindows: includeOwnWindows, pointer: pointer)
             // A browser can reach a hidden page while the picture is taken.
             if cover.protects(HiddenWindows.look()) { return frame }
         }
         throw ScreenError.capture("a hidden window keeps changing")
     }
 
-    private static func shoot(display id: CGDirectDisplayID, maxWidth: Int, includeOwnWindows: Bool, pointer: Bool) async throws -> (Frame, ScreenCover) {
+    private static func shoot(
+        display id: CGDirectDisplayID, maxWidth: Int, perPoint: Double, includeOwnWindows: Bool, pointer: Bool
+    ) async throws -> (Frame, ScreenCover) {
         let content: SCShareableContent
         do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) } catch {
             throw ScreenError.capture(error.localizedDescription)
@@ -79,9 +99,8 @@ public enum ScreenCapture {
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw ScreenError.noDisplay }
         let cover = ScreenCover(display, of: content, hiding: HiddenWindows.look(), own: !includeOwnWindows)
         let config = SCStreamConfiguration()
-        let scale = min(1, Double(maxWidth) / Double(display.width))
-        config.width = Int(Double(display.width) * scale)
-        config.height = Int(Double(display.height) * scale)
+        let size = CGSize(width: display.width, height: display.height)
+        (config.width, config.height) = ScreenshotSize.pixels(size, perPoint: min(perPoint, Double(cover.filter.pointPixelScale)), maxWidth: maxWidth)
         config.showsCursor = pointer
         config.pixelFormat = kCVPixelFormatType_32BGRA
         let image: CGImage

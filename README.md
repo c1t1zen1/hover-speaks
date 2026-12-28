@@ -4,8 +4,8 @@
 
 <h1 align="center">Hover Speaks</h1>
 
-<p align="center">Control your Mac by voice or text, and hear it answer.<br>
-It uses H Company's Holo models to answer questions about your screen, click and type.</p>
+<p align="center">Control your Mac by voice or text, with Local models, and hear it answer.<br>
+It answers questions about your screen, clicks and types.</p>
 
 <p align="center">
   <a href="#build-and-run-it-on-your-mac">Build and run</a> ·
@@ -56,9 +56,9 @@ More in [development](docs/development.md).
    terms and privacy policy shown are H's, for H's service, which the app uses.
 2. **Permissions.** Allow Accessibility (clicks and typing), Screen Recording (screenshots) and Microphone (your voice).
    In macOS lists the app is **Hover Speaks**. Reopen it when asked. Camera and Automation are asked only when a task needs them.
-3. **Model.** For H's models, choose **Sign in with H** in **Account** and continue in your browser, or paste a key under **Advanced**.
+3. **Model.** For local models, choose **Your own server**, then **Test** and **Use** ([details](docs/models.md#your-own-server)): no H account is needed.
+   For H's models, choose **Sign in with H** and continue in your browser, or paste a key under **Advanced**.
    H's models need an [H account](https://platform.hcompany.ai); check H's prices.
-   With [your own server](docs/models.md#your-own-server), choose **Use your own model server** instead: no H account is needed.
 4. **Voice input.** Download the voice model (483 MB, free) to keep your audio on your Mac, or connect ElevenLabs.
 
 **Beside H's Hover.** Both use **⌃H**. Hover Speaks says so when H's Hover is open: quit one of them. Settings and keys are
@@ -90,6 +90,8 @@ chooses who runs the model. **Speak Replies** and **Voice** are also in the Hove
 ## Privacy and control
 
 Hover acts on your desktop and sends requests and screenshots to the selected model.
+With [your own model server on this Mac](docs/models.md#where-your-data-goes), and **Use H when my server does not answer** off,
+nothing Hover sends leaves it: no H, no cloud voice, no automatic update check.
 Keep sensitive windows out of view and supervise the task. Vault stores your keys in an encrypted file only your macOS user can read.
 Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keeps your audio there, or
 [ElevenLabs](docs/speech.md#connect-a-speech-account), which receives it.
@@ -129,9 +131,10 @@ Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keep
 <details>
 <summary>Models and advanced settings</summary>
 
-Hover runs on Holo 4, H's model for operating a computer, through the H Models API. There is nothing to choose: when the model
-is busy or slow to answer, Hover switches to another version of Holo 4 by itself.
-See [models and endpoints](docs/models.md) for the exact models or to use your own server.
+Hover runs on Local models: choose a server on this Mac or your network in **Settings → Model**. The model must read pictures and
+call tools; **Test** checks that it clicks in the right place. Until you choose one, Hover uses Holo 4, H's model for operating a
+computer, through the H Models API, and switches to another version of Holo 4 by itself when the model is busy or slow to answer.
+See [models and endpoints](docs/models.md) to set up your own server, or for the exact H models.
 
 ## Configuration
 
@@ -144,7 +147,7 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `model NAME` | `holo4-27b-hover` | The Holo 4 model asked first, or the name of a model on your own server |
 | `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`). Such a server is treated as your own |
 | `fallbackToH -bool YES` | off | **Use H when my server does not answer**: when it does not answer or replies 404 or 5xx, task steps and most checks go to H for a minute, screen included. Needs an H account |
-| `ownServerTimeout -int S` | `120` | Seconds your server may take before its first words (5 to 3600) |
+| `ownServerTimeout -int S` | `300` | Seconds your server may take before its first words (5 to 3600) |
 | `toolChoice auto\|required` | per server | Override the tool choice |
 | `fallbackModel NAME` | `holo4-27b` | The Holo 4 model asked next, when `model` is at its rate limit or slow to answer |
 | `thinking off\|auto\|task\|on` | `task` | Reasoning before a step. `task`: every step but the first, so the first action stays fast; a request to click something (“click Save”) reasons from the first. `auto`: only after a step that failed or changed nothing. With `auto` and `off`, a report that a check cannot confirm ends the task instead of going back to Holo |
@@ -153,7 +156,7 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `spokenLanguage fr` | automatic | The only language to expect in speech (Hover → Spoken Input). Not set, each sentence is recognised in its own |
 | `silenceMs -int MS` | `550` | Base silence after a sentence. Short commands use a separate threshold. |
 | `turnSettleMs -int MS` | `400` | A spoken request acts no sooner than this after your turn ends; if you go on meanwhile, the whole sentence becomes one request |
-| `maxWidth -int PX` | `1120` | Screenshot width sent to Holo (as precise as 1280 on the click bench, ~150 ms faster) |
+| `maxWidth -int PX` | `1920` | Largest width of the screenshots sent to Holo, as **Hover → Screenshot Size**. Up to `1920`, a screen is sent at one pixel per point at most; above it, a Retina screen's own pixels are used too, and `0` sends all of them. `1120` makes a step 0.1–0.2 s faster with H's models, but Holo misses more small text and small targets on a large screen |
 | `settle -float S` | `1.0` | Max wait for the screen to settle after actions |
 | `settleSustained -bool NO` | on | While waiting for the screen to settle, ignore only what keeps moving (a video, an ad); off, everything that changed in the 0.7 s before an action is ignored, a closing dialog included |
 | `warmRamp -bool NO` | on | Before a task, ramp the connection up with one 512 KB request the server turns down (first request of a task ~0.45 s faster from Europe) |
@@ -173,6 +176,7 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `touchResume -float S` | `2` | Seconds without your input before a task paused by `touchPauses` goes on |
 | `clickGuard -bool NO` | on | Do not click if the target changed since Holo's screenshot |
 | `liveCaptions -bool YES` | off | Show each word heard and each step in the orb's capsule, as **Hover → Show Live Captions**, instead of “Listening” and “Working” |
+| `glassLook -bool NO` | on | Draw the orb and the menu bar icon as an octopus of glass, which shows with its arms what Hover is doing and moves its mouth when Hover speaks, and point with an arrow of glass instead of a ring, as **Hover → Glass Look** (also in Settings → Advanced) |
 | `steadyCaption -bool NO` | on | With live captions, between two actions, keep showing the last one; "Thinking harder…" only while the model reasons |
 | `accessibility -bool NO` | on | Allow corrections to a unique, nearby control with the requested label |
 | `chromePages role\|enhanced\|off` | `role` | How Chrome is asked to show its pages to Accessibility: its basic mode, or screen reader mode (slower, can upset window managers) if fields in pages are not found |
@@ -202,6 +206,7 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 <details>
 <summary>What each mode shares</summary>
 
+- With your own server, all that follows goes to it instead of H. On this Mac, and with `fallbackToH` off, nothing Hover sends leaves the Mac.
 - Desktop model requests include the request, screenshots of the display under the pointer, relevant
   observations and any matching app preference. A native control label can accompany pointer references.
 - **Where they go.** To the server chosen in **Settings → Model**: H (the default), your own server, or another provider.

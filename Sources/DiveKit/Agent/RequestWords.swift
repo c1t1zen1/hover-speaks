@@ -40,7 +40,7 @@ extension SpokenLanguage {
     }
     private static let french: [(String, String)] = [
         ("cartes? (?:de|du|des|d)|la carte|sur (?:google )?maps|ou je suis|ma position", "maps , where i am"),
-        ("zoome[rz]?|agrandi[srt]\\w*", "zoom"),
+        ("itineraires?", "directions"), ("reperes?|epingles?|marqueurs?", "placemark"), ("zoome[rz]?|agrandi[srt]\\w*", "zoom"),
         ("copie[rz]?|recopie[rz]?", "copy"), ("colle[rz]?", "paste"), ("captures? d ecran", "screenshot"),
         ("jusqu (?:en bas|a la fin|au bout)|tout en bas|en bas de (?:la |cette )?page|(?:a|vers) la fin", "to the bottom"),
         ("tout en haut|en haut de (?:la |cette )?page", "to the top"),

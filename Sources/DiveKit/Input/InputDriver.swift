@@ -4,7 +4,7 @@ import CoreGraphics
 
 public struct InputError: Error, CustomStringConvertible, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    public init(_ message: String) { self.message = localWords(message) }
     public var description: String { message }
 }
 
@@ -15,7 +15,12 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
 /// Every event carries `InputDriver.tag` so the takeover monitor can tell our input
 /// from the user's.
 @MainActor public final class InputDriver {
-    public static let tag: Int64 = 0x4850_5249_4D45_3031  // "HPRIME01"
+    #if os(Windows)
+        /// Windows gives back 32 bits of it.
+        public static let tag: Int64 = 0x4D45_3031
+    #else
+        public static let tag: Int64 = 0x4850_5249_4D45_3031  // "HPRIME01"
+    #endif
     private let source = CGEventSource(stateID: .privateState)
     /// Called with every pointer position we move to (drives the on-screen companion).
     public var onPointer: ((CGPoint) -> Void)?
@@ -285,7 +290,10 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
 
     /// The key press that means `keys` on the layout in use now.
     private func resolve(_ keys: [String]) throws -> KeyPress {
-        try KeyPress.resolve(
+        #if os(Windows)
+            let keys = WindowsKeys.here(keys, explorer: NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder")
+        #endif
+        return try KeyPress.resolve(
             keys, held: heldFlags, layouts: .now(keyboardType: source?.keyboardType ?? UInt32(LMGetKbdType())), browser: Browser.frontmostIsBrowser)
     }
 
@@ -355,6 +363,15 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
             for unit in line.utf16 {
                 if Task.isCancelled { throw CancellationError() }
                 chunk.append(unit)
+                #if os(Windows)
+                    // An emoji or a letter of another alphabet goes alone, and is read before the next.
+                    let whole = !(0xD800...0xDBFF).contains(unit), typed = CGEvent.isTyped(unit)
+                    if whole, !typed || chunk.count >= 4 {
+                        try flush()
+                        try? await Task.sleep(nanoseconds: typed ? 8_000_000 : 16_000_000)
+                    }
+                    if whole { continue }
+                #endif
                 // Never send the two halves of one scalar in separate key events.
                 if chunk.count >= 16 && !(0xD800...0xDBFF).contains(unit) {
                     try flush()

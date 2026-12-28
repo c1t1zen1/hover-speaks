@@ -11,7 +11,8 @@ the request already asked for it. Answer by voice, in the text field, or with th
 
 A spoken **yes** counts only if it began after the question had been read to its end. One that began earlier does nothing,
 and Hover asks once more. A typed yes and the buttons count at any time. Holding the push-to-talk shortcut silences Hover,
-and what you then say counts. Unless [you can talk over Hover](speech.md#talking-over-hover), the microphone is closed
+and what you then say counts. So does ⌃H when you typed the request and the microphone is off: it opens for your answer, and the
+task waits. ⌃H again closes it, and the question stays open: neither press, nor silence, is a yes. Unless [you can talk over Hover](speech.md#talking-over-hover), the microphone is closed
 while it reads, so neither “yes” nor “no” is heard until it has finished.
 
 There is no setting to turn this off.
@@ -51,8 +52,11 @@ Every way to act goes through the same check, just before it happens:
 | Instant command, script | Each line, as above |
 | Background mode | The same. The question names the app, since you are looking at another one |
 
-When Holo's point misses a control, Hover may move the click to the one nearby control its description names. A control
-that sends, deletes or pays is only taken by its exact name.
+When Holo's point misses a control, Hover may move the click to the one nearby control its description names. When several
+have that name, it takes one only if it is within 24 points and the next is much further away; otherwise nothing is clicked and
+Holo is told where each one is. A control that sends, deletes or pays is only taken by its exact name, and neither that
+nor one that closes, quits or cancels is ever taken by distance.
+A drag goes only if both its ends are on something Holo saw: not on Hover's own panel or a hidden window.
 
 Several actions in one answer of the model: after a question, the ones that follow are dropped and Holo looks again. The
 check does not depend on which model answers. When the judge has no answer after one retry on another model, Hover asks you. Holo
@@ -69,6 +73,23 @@ Three questions would repeat one you have just answered, and are skipped:
 2. one message, right after your yes to “Shall I send it?”;
 3. the confirmation window that an agreed action opens itself (“Empty the Trash?” → “Are you sure?”), for the same effect, as the very
    next action and within a minute.
+
+## Whose yes counts
+
+With the microphone open, Hover hears the whole room: a video, a call, somebody else. A “no” or a “stop” counts from anyone. A “yes” that lets
+an action go must be yours:
+
+| How you answer | A plain “yes” is enough |
+| --- | --- |
+| The button, or typed | yes |
+| Holding the talk shortcut | yes |
+| Pressing the talk shortcut to answer the question, for 10 seconds | yes |
+| Hands-free, with the microphone already open | no: say “Hover, yes” |
+
+This goes for every question in the table above, for the total of an order, and for “Shall I send it?”: after a plain “yes” to that one, the
+question before sending is asked again. The question shows “Say “Hover, yes”, or click”. When a “yes” is not enough, nothing is done, the orb
+says so, and Hover explains it aloud once for that question. Read aloud, the explanation is “Start your answer with my name”, so that the
+microphone never hears Hover approve itself.
 
 ## Taking back a change
 
@@ -99,12 +120,12 @@ A request made while such a page is already in front (“open my mail”) runs i
   need a question (a “Schedule send” button) and asked for nothing on 1 of 38 (removing an item from a cart). On the 53 used to write its
   instructions: 1 of 25 and 2 of 28. In French alone, over both: 0 of 24 missed, 1 of 28 for nothing. These are few pages, made for the test.
   When that model is at its rate limit, `holo4-35b-a3b` judges: it missed as many (1 of 29) and asked for nothing far more often (12 of 38).
-- While the question is shown, Hover takes a “yes” or a “no” from anyone it hears: who speaks is not checked. Use the wake word or
-  push-to-talk where others are talking.
+- Hover does not know voices. Someone in the room who says “Hover, yes” is taken for you, and so is a “yes” in the 10 seconds after you press
+  the talk shortcut to answer.
+- “Hover, yes” is recognised as speech recognition usually writes it, “Hoover” and “Over” included. How often a spoken “Hover, yes” is missed
+  has not been measured: say it again, press the shortcut, or use the buttons.
 - Words that are no plain yes or no (“that’s fine by me”) are read by Holo: a clear yes, a no, or something else. Without an answer from
   Holo they are something else, so nothing is done. How often it is wrong has not been measured.
-- The question about the total of an order is asked in a reply. Hands-free, Holo checks that a “yes” to it is for Hover. When it is not sure,
-  or no model answers, nothing is done and Hover says so: say “Hover, yes”, which needs no check. Saying “yes” again is checked again.
 - A control with a plain name that does something final goes without a question.
 - A spoken or typed “yes” counts in English, French, Spanish, Italian, Portuguese, German, Dutch, Swedish, Norwegian, Danish, Polish, Japanese, Korean,
   Arabic and Hindi, to a question in the same language or in English. A question in French needs a yes in French, and “tak” alone (yes in Polish,

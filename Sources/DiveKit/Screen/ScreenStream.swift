@@ -34,22 +34,45 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var cover: ScreenCover?
     private var refiltering = false
     public private(set) var running = false
+    /// How the pictures are taken.
+    private var shape: (width: Int, height: Int, part: CGRect?) = (0, 0, nil)
+    /// Whether the pointer is to be in the pictures, whether the stream has it there, and whether it is being told.
+    @MainActor private var pointer: Bool, pointerShown: Bool, telling = false
     /// Background mode: only this process's windows are captured (even under other windows), framed on them.
     public let app: pid_t?
     /// What the pictures show, in global points (top-left origin): the display, or the app's windows.
     public private(set) var bounds: CGRect
 
-    public init(display: CGDirectDisplayID, maxWidth: Int, app: pid_t? = nil, sustainedOnly: Bool = Preferences.settleSustained) {
+    @MainActor public init(
+        display: CGDirectDisplayID, maxWidth: Int, app: pid_t? = nil, pointer: Bool = true, sustainedOnly: Bool = Preferences.settleSustained
+    ) {
         self.sustainedOnly = sustainedOnly
+        // The user's pointer has nothing to do with an app worked on in the background.
+        self.pointer = pointer && app == nil
+        pointerShown = pointer && app == nil
         displayID = display
         self.maxWidth = maxWidth
         self.app = app
         bounds = CGDisplayBounds(display)
     }
 
+    /// Whether this capture shows what is asked for, at the size asked for (the user may have chosen another one since).
+    func fits(display: CGDirectDisplayID, app: pid_t?, maxWidth: Int) -> Bool { displayID == display && self.app == app && self.maxWidth == maxWidth }
+
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    public func start() async throws {
+    private func configuration(pointer: Bool) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        (config.width, config.height) = (shape.width, shape.height)
+        if let part = shape.part { config.sourceRect = part }
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = pointer
+        config.queueDepth = 4
+        return config
+    }
+
+    @MainActor public func start() async throws {
         // Windows off the screen count too: a hidden app may show one later.
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: app != nil)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw ScreenError.noDisplay }
@@ -78,25 +101,36 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
             bounds = CGDisplayBounds(displayID)
         }
         lock.withLock { self.cover = cover }
-        let config = SCStreamConfiguration()
-        // A display as before (at most one pixel per point); an app's windows up to their Retina sharpness.
-        let scale = min(app == nil ? 1 : Double(cover.filter.pointPixelScale), Double(maxWidth) / Double(size.width))
-        config.width = Int(Double(size.width) * scale)
-        config.height = Int(Double(size.height) * scale)
-        if let sourceRect { config.sourceRect = sourceRect }
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-        config.pixelFormat = kCVPixelFormatType_32BGRA
-        // The user's pointer has nothing to do with an app worked on in the background.
-        config.showsCursor = app == nil
-        config.queueDepth = 4
+        let pixels = ScreenshotSize.pixels(size, perPoint: Double(cover.filter.pointPixelScale), maxWidth: maxWidth, window: app != nil)
+        shape = (pixels.width, pixels.height, sourceRect)
+        pointerShown = pointer
+        let config = configuration(pointer: pointerShown)
         lock.withLock { pixelSize = CGSize(width: config.width, height: config.height) }
         let s = SCStream(filter: cover.filter, configuration: config, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await s.startCapture()
         stream = s
         running = true
+        await shows(pointer: pointer)
         // The first frame arrives within a few tens of ms.
         for _ in 0..<40 where lock.withLock({ latest == nil }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    /// Shows the pointer in the next pictures, or leaves it out: after a click it covers what was clicked.
+    @MainActor func shows(pointer on: Bool) async {
+        guard app == nil else { return }
+        pointer = on
+        // One change at a time: the one under way goes on to the last wish, and a stream that is still starting follows once it runs.
+        guard !telling else { return }
+        telling = true
+        defer { telling = false }
+        while running, let stream, pointerShown != pointer {
+            let wanted = pointer
+            do { try await stream.updateConfiguration(configuration(pointer: wanted)) } catch { return }
+            pointerShown = wanted
+            // Asked about what they point at, Holo must not get the picture from before.
+            if wanted { lock.withLock { (latest, encoded) = (nil, nil) } }
+        }
     }
 
     public func stop() {
@@ -111,7 +145,7 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
             let info = attachments.first, let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
             let buffer = sampleBuffer.imageBuffer
         else { return }
-        let dirty = (info[.dirtyRects] as? [NSDictionary])?.compactMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+        let dirty = (info[.dirtyRects] as? [[String: Any]])?.compactMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
         receive(buffer, dirty: dirty)
     }
 

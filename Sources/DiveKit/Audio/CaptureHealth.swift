@@ -18,6 +18,9 @@ struct CaptureHealth {
     /// Sound arrived.
     mutating func heard(at now: TimeInterval) { lastSign = now; failures = 0 }
 
+    /// The microphone was just opened, which took a while itself: its time to give sound begins now.
+    mutating func opened(at now: TimeInterval) { lastSign = now }
+
     /// Checked every second, and when macOS says the audio devices changed. `intact`: the engine runs, on the
     /// microphone it was opened with.
     mutating func check(now: TimeInterval, intact: Bool) -> Step {

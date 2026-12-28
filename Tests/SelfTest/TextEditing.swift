@@ -351,6 +351,36 @@ func controlNameChecks() {
         !ControlName.fits("Save Draft button", "Save", there: true) && !ControlName.fits("The button next to Message", "Message", there: true)
             && !ControlName.fits("the second Reply button", "Reply", there: true), "another name is another control there too")
 
+    // What Holo wrote of small buttons on a test page: the name first, then the control in its own words. Known only right beside its point.
+    for (said, name) in [
+        ("Yellow Camera button - the small square icon next to the text \"Yellow Camera\"", "Yellow Camera"),
+        ("Bronze Helmet button - 9px left and 2px up from last position based on \"9 px right, 2 px down of the nearest button\" feedback", "Bronze Helmet"),
+        ("Golden Bridge button (small black square, 2px right and 3px down from previous)", "Golden Bridge"),
+        ("Sunny Kettle small black square button icon", "Sunny Kettle"), ("the small round button labelled “Orange Basket”, at the top", "Orange Basket"),
+        ("Blue Lagoon button (dark square)", "Blue Lagoon"), ("New Tab button in the toolbar", "New Tab"), ("Compose", "Compose"),
+        ("Reply button in Karim's email", "Reply"),
+    ] { check(ControlName.opens(said, name), "“\(said)” begins with “\(name)”") }
+    for (said, name) in [
+        ("Save Draft button", "Save"), ("The ⋯ button next to Message", "Message"), ("icon next to the text \"Save\"", "Save"), ("New tab button", "New"),
+        ("the blue button", "Blue"), ("Next chapter button", "Previous chapter"), ("button labelled Save Draft", "Save"), ("Unmute button", "Mute"),
+        ("", "Compose"), ("Compose button", ""), ("x button", "x"), ("the second Reply button", "Reply"), ("Notes from today", "Notes"),
+    ] { check(!ControlName.opens(said, name), "“\(said)” does not begin with “\(name)”") }
+    for (said, name) in [("Close tab group", "Close"), ("Gmail tab close button", "Gmail"), ("New tab button", "New"), ("Save item as template", "Save")] {
+        check(!ControlName.opens(said, name), "“\(said)” is another control than “\(name)”")
+    }
+    check(ControlName.opens("Gmail tab at the top", "Gmail") && ControlName.opens("Gmail tab", "Gmail"), "a kind, then a place")
+    let page = CGRect(x: 1000, y: 0, width: 1000, height: 800), near = CGRect(x: 1050, y: 400, width: 10, height: 10), far = near.offsetBy(dx: 900, dy: 0)
+    for said in ["Save button at the right", "Save button on the right of the page", "Save, right side", "Save button in the right of the window"] {
+        check(ControlName.misplaced(said, near, in: page) && !ControlName.misplaced(said, far, in: page), "a place in the window: \(said)")
+    }
+    for said in ["Save button (2px right and 3px down from previous)", "Save button, 12 px right", "Save button, right of the text “Save”", "Save"] {
+        check(!ControlName.misplaced(said, near, in: page), "no place in the window: \(said)")
+    }
+    check(!ControlName.misplaced("the small square to the left of its label", far, in: page), "beside its label")
+    check(ControlName.part("the dropdown arrow of the Paste button", of: "Paste"), "the arrow of a split button is not its middle")
+    check(ControlName.part("Gmail tab close button", of: "Gmail"), "nor is the cross of a tab")
+    check(!ControlName.part("Close button, small", of: "Close") && !ControlName.part("Golden Bridge button (black square)", of: "Golden Bridge"), "the control")
+
     let window = CGRect(x: 100, y: 100, width: 1000, height: 800)
     let corner = CGRect(x: 1050, y: 110, width: 40, height: 20)
     check(!ControlName.misplaced("Compose button at the top right", corner, in: window), "at its place")

@@ -14,6 +14,12 @@ class DropPage: NSView {
     var isDone: Bool { true }
     /// True while something inside still moves.
     func tick(_ dt: CGFloat) -> Bool { false }
+    /// Everything is at rest: only a caret blinks.
+    func blink(_ dt: CGFloat) {}
+    /// What can fall from its lower edge.
+    var bud: Bud? { nil }
+    /// The drop is this big for now.
+    func placed(in size: NSSize) {}
     /// Its first line shown is `y` down.
     func scrolled(to y: CGFloat) {}
     /// The pointer is on it: what is still being shown can come at once.
@@ -40,6 +46,8 @@ class DropPage: NSView {
     var life: CGFloat?
     /// It waits for the user's yes or no.
     var asks = false
+    /// The drop it hangs from, when that is not the orb.
+    private(set) weak var under: Drop?
     /// A click on it.
     var onClick: (() -> Void)?
     /// Its time is over, or something else takes its place.
@@ -64,21 +72,28 @@ class DropPage: NSView {
     private var fitted: NSSize?
     /// It has been wide enough for its words.
     private var arrived = false
+    /// It fell from another drop: far enough to widen, and no longer held by it.
+    private var fell = false, broke = false
     /// Folded, it never gets shorter while it is written.
     private var tallest: CGFloat = 0
     /// The page of the drop it took over from, until it has faded.
     private var before: (page: DropPage, alpha: Spring)?
     private var all: [Spring] { [x, edge, width, height, content, scroll] + (before.map { [$0.alpha] } ?? []) }
 
-    /// `taking`: a drop on its way back. This one goes on from where it is, instead of crossing it.
-    init(_ page: DropPage, from source: Source, taking old: Drop? = nil) {
+    /// `taking`: a drop on its way back. This one goes on from where it is, instead of crossing it. `under`: the drop whose bud
+    /// it is.
+    init(_ page: DropPage, from source: Source, taking old: Drop? = nil, under: Drop? = nil) {
         self.page = page
-        up = source.up
-        x = old?.x ?? Spring(source.x - 14, 0.44, 0.8)
-        edge = old?.edge ?? Spring(source.edge + (up ? 18 : -18), 0.46, 0.7)
-        width = old?.width ?? Spring(28, 0.48, 0.78)
-        height = old?.height ?? Spring(18, 0.42, 0.82)
-        content = Spring(0, 0.3, 1)
+        self.under = under
+        let up = source.up
+        self.up = up
+        let bud = under?.page.bud?.place
+        x = old?.x ?? Spring(bud?.minX ?? source.x - 14, 0.44, 0.8)
+        edge = old?.edge ?? Spring(bud.map { up ? $0.maxY : $0.minY } ?? source.edge + (up ? 18 : -18), 0.46, 0.7)
+        width = old?.width ?? Spring(bud?.width ?? 28, 0.48, 0.78)
+        height = old?.height ?? Spring(bud?.height ?? 18, 0.42, 0.82)
+        content = Spring(bud == nil ? 0 : 1, 0.3, 1)
+        arrived = bud != nil
         scroll = Spring(0, 0.42, 1)
         view.wantsLayer = true
         view.layer?.masksToBounds = true
@@ -95,6 +110,7 @@ class DropPage: NSView {
     }
 
     func close() { isLive = false; onChange?() }
+    func remove() { view.removeFromSuperview(); page.bud?.removeFromSuperview() }
     /// Its page has other words.
     func refresh() { fitted = nil; onChange?() }
 
@@ -108,7 +124,13 @@ class DropPage: NSView {
     var far: CGFloat { up ? frame.minY : frame.maxY }
     /// Where it is going, for the window to have room.
     var reach: CGRect {
-        CGRect(x: x.to, y: up ? edge.to - height.to : edge.to, width: width.to, height: height.to).union(frame)
+        let goal = CGRect(x: x.to, y: up ? edge.to - height.to : edge.to, width: width.to, height: height.to).union(frame)
+        return page.bud == nil ? goal : goal.insetBy(dx: 0, dy: -24)
+    }
+    /// The pointer is on it, or on what swells from it.
+    func holds(_ p: CGPoint, slack: CGFloat = 0) -> Bool {
+        guard isLive else { return false }
+        return frame.insetBy(dx: -slack, dy: -slack).contains(p) || page.bud.map { $0.isOut && $0.place.insetBy(dx: -slack, dy: -slack).contains(p) } == true
     }
     /// The height it wants and the gap above it, for the ones after it.
     var takes: CGFloat { isLive ? height.to + Self.gap : 0 }
@@ -116,14 +138,30 @@ class DropPage: NSView {
     func shift(_ d: CGVector) { x.shift(d.dx); edge.shift(d.dy) }
 
     /// `carried`: how far the orb went since the last frame. True while it moves.
-    func tick(_ dt: CGFloat, from source: Source, carried: CGVector, pointed: Bool) -> Bool {
+    func tick(_ dt: CGFloat, from source: Source, carried: CGVector, point: CGPoint?) -> Bool {
         x.x += carried.dx * 0.86; edge.x += carried.dy * 0.86
         // On the other side of the orb, it keeps its place, then passes.
         if up != source.up { edge.x += source.up ? height.x : -height.x; up = source.up }
-        if isLive { aim(from: source, dt: dt, pointed: pointed) } else { leave(to: source) }
-        let writes = page.tick(dt), moves = Motion.step(all, dt)
+        if isLive {
+            aim(from: source, dt: dt, pointed: point.map { holds($0, slack: 3) } ?? false)
+        } else if let under, under.isLive {
+            sink(into: under)
+        } else {
+            leave(to: source)
+        }
+        let writes = page.tick(dt)
+        var moves = Motion.step(all, dt)
+        if let under, isLive { pull(on: under) }
+        if let bud = page.bud {
+            if !isLive { bud.offered = false }
+            if bud.tick(dt, on: frame, point: point) { moves = true }
+        }
         if let alpha = before?.alpha.x, alpha < 0.02 { before?.page.removeFromSuperview(); before = nil }
-        if !isLive, Motion.still || height.x < 24 && width.x < 46 { isGone = true; view.removeFromSuperview() }
+        let isIn = under.map { !$0.isLive || frame.maxY < $0.frame.maxY + 1 } ?? true
+        if !isLive, Motion.still || height.x < 24 && width.x < 46 && isIn {
+            isGone = true
+            remove()
+        }
         return writes || moves
     }
 
@@ -143,8 +181,12 @@ class DropPage: NSView {
         tallest = max(tallest, min(rest, size.height))
         height.tune(0.42, 0.82).to = min(source.room, open ? size.height : tallest)
         width.tune(0.48, 0.78).to = max(width.to > 40 && !page.isDone ? width.to : 0, min(size.width, most))
+        // Out of another drop, it falls first, then widens.
+        if let under, !fell { width.to = under.page.bud?.wide ?? width.to }
+        if under != nil { height.tune(0.31, 0.6); width.tune(0.37, 0.72) }
         x.tune(0.44, 0.8).to = source.left.clamped(source.span.lowerBound, source.span.upperBound - width.to)
-        edge.tune(0.46, 0.7).to = source.edge + (source.up ? -Self.gap : Self.gap)
+        let room = source.up && page.bud?.isSwollen == true ? Self.gap + 16 : Self.gap
+        edge.tune(under == nil ? 0.46 : 0.37, under == nil ? 0.7 : 0.62).to = source.edge + (source.up ? -room : room)
         let hidden = max(0, size.height - height.to)
         scroll.to = open || !page.showsEnd ? min(scroll.to, hidden) : hidden
         // The words come once there is room for them, and hide while it passes the orb.
@@ -163,9 +205,29 @@ class DropPage: NSView {
         edge.tune(0.36, 0.95).to = source.edge + (source.up ? 20 : -20)
     }
 
+    /// Held by the other one until the thread breaks; that one springs back.
+    private func pull(on other: Drop) {
+        let gap = frame.minY - other.frame.maxY
+        if gap > 5 || Motion.still { fell = true }
+        guard !broke, gap > 9 else { return }
+        broke = true
+        if !Motion.still { other.height.v -= 130; height.v += 90 }
+    }
+
+    /// Back into the drop it fell from.
+    private func sink(into other: Drop) {
+        let to = other.frame
+        content.tune(0.16, 1).to = 0
+        width.tune(0.34, 0.95).to = 20
+        height.tune(0.3, 0.95).to = 10
+        x.tune(0.34, 0.95).to = to.minX + 18
+        edge.tune(0.34, 0.95).to = to.maxY - (up ? 7 : 17)
+    }
+
     private func scroll(by delta: CGFloat) {
         guard isLive, size.height > height.to else { return }
         scroll.jump((scroll.to - delta).clamped(0, size.height - height.to))
+        onChange?()
     }
 
     // MARK: drawing
@@ -179,15 +241,18 @@ class DropPage: NSView {
         page.frame = NSRect(origin: NSPoint(x: 0, y: -hidden), size: size)
         page.scrolled(to: hidden)
         page.alphaValue = content.x.clamped(0, 1)
+        page.placed(in: frame.size)
+        page.bud?.arrange()
         if let before { before.page.alphaValue = before.alpha.x.clamped(0, 1) }
-        fade.cut(frame.size, above: hidden, below: isLive ? size.height - hidden - frame.height : 0)
+        fade.cut(frame.size, above: hidden, below: isLive && under == nil ? size.height - hidden - frame.height : 0)
         return Outline.body(
             frame, radius: Self.radius, rx: Motion.pace(width.v) * 0.7, ry: Motion.pace(height.v, half: 500), up: up)
     }
 
     /// A button of the page, or the drop itself, at a point of the world.
     func target(_ p: CGPoint) -> NSView? {
-        guard isLive, frame.contains(p) else { return nil }
+        guard holds(p) else { return nil }
+        if let bud = page.bud, bud.isNear(p) { return bud }
         return page.target(CGPoint(x: p.x - frame.minX, y: p.y - frame.minY + max(0, scroll.x))) ?? view
     }
 }

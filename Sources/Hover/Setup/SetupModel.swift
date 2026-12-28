@@ -45,11 +45,23 @@ import SwiftUI
     private var loginTask: Task<Void, Never>?
     var signingIn: Bool { signIn == .waiting || signIn == .finishing }
 
+    enum Source { case h, own }
+    enum OwnState: Equatable { case idle, connecting, failed(String) }
+    /// The side the Account page shows. `sourceInUse` is the one Hover works with.
+    @Published private(set) var source: Source = OwnServer.current == nil ? .h : .own
+    @Published var ownServer = OwnServer.current
+    @Published var ownAddress = ""
+    @Published var ownKey = ""
+    @Published var ownState: OwnState = .idle
+    @Published var ownModels: [String] = []
+    @Published var ownModel = Preferences.model ?? ""
+    private var ownTask: Task<Void, Never>?
+
     var onFinish: (() -> Void)?
     var onTermsAccepted: (() -> Void)?
     var onKeysChanged: (() -> Void)?
-    /// The Model page changed where the model is, or whether H may stand in.
-    var onModelChanged: (() -> Void)?
+    /// Where the model is changed, or whether H may stand in.
+    var onServerChanged: (() -> Void)?
     var onSpeechChanged: (() -> Void)?
     /// The voice model is ready, or will not be: the download failed or was cancelled.
     var onVoiceSettled: (() -> Void)?
@@ -101,24 +113,103 @@ import SwiftUI
 
     func granted(_ kind: PermissionKind) -> Bool { states[kind] == .granted }
     /// The last page's button opens the microphone.
-    var startsTalking: Bool { page == .ready && granted(.microphone) && (hasHoloKey || HoloClient.isSelfHosted) && Ears.available && !voiceComing }
+    var startsTalking: Bool { page == .ready && granted(.microphone) && hasModel && Ears.available && !voiceComing }
     /// Screen Recording counts once the user went to allow it: macOS applies it when Hover reopens.
     var permissionsReady: Bool { granted(.accessibility) && granted(.microphone) && (granted(.screen) || asked.contains(.screen)) }
 
     /// Reopens Hover (Screen Recording only applies to a fresh process). Setup comes back to the page it was on.
     func relaunch() {
-        let path = Bundle.main.bundleURL.path
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
-        try? task.run()
-        NSApp.terminate(nil)
+        #if os(macOS)
+            let path = Bundle.main.bundleURL.path
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
+            try? task.run()
+            NSApp.terminate(nil)
+        #endif
+    }
+
+    // MARK: the model's server
+
+    var sourceInUse: Source? { ownServer != nil ? .own : hasHoloKey ? .h : nil }
+    /// Setup may go on: the side the user looks at is the one Hover works with. Leaving with the other one shown would let
+    /// them believe that their data stays here.
+    var hasModel: Bool { sourceInUse == source }
+    /// Nothing Hover sends leaves this Mac (`LocalOnly`).
+    var localOnly: Bool { ownServer.map(LocalOnly.isLoopback) == true && !Preferences.fallbackToH }
+
+    func select(_ side: Source) {
+        guard side != source else { return }
+        cancelSignIn()
+        cancelOwnServer()
+        withAnimation(SetupTheme.ease) { source = side }
+    }
+
+    func connectOwnServer() {
+        guard ownTask == nil, ownServer == nil, !ownAddress.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard let url = OwnServer.address(ownAddress) else {
+            ownState = .failed("This is not the address of a server of yours. Example: http://127.0.0.1:8000/v1")
+            return
+        }
+        let key = ownKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        ownState = .connecting
+        ownTask = Task {
+            let answer = await OwnServer.models(at: url, key: key)
+            guard !Task.isCancelled else { return }
+            ownTask = nil
+            switch answer {
+            case .failed(let reason): ownState = .failed(reason)
+            case .models(let ids):
+                guard let id = OwnServer.preferred(among: ids), OwnServer.use(url, key: key, model: id) else {
+                    ownState = .failed("Hover couldn’t save the key on this Mac")
+                    return
+                }
+                ownState = .idle
+                ownKey = ""
+                ownModels = ids
+                serverChanged()
+            }
+        }
+    }
+
+    func cancelOwnServer() {
+        ownTask?.cancel()
+        ownTask = nil
+        ownState = .idle
+    }
+
+    func chooseOwnModel(_ id: String) {
+        guard ownServer != nil, id != ownModel else { return }
+        Preferences.model = id
+        serverChanged()
+    }
+
+    func leaveOwnServer() {
+        ownAddress = ownServer?.absoluteString ?? ""
+        OwnServer.leave()
+        serverChanged()
+    }
+
+    /// The Model page changed where the model is, or whether H may stand in.
+    func serverChanged() {
+        refreshKeys()
+        onServerChanged?()
+    }
+
+    /// The models of a server connected before this launch, for the menu of the models.
+    func listOwnModels() {
+        guard let server = ownServer, ownModels.isEmpty else { return }
+        Task {
+            guard case .models(let ids) = await OwnServer.models(at: server, key: Credentials.ownKey(for: server) ?? ""), server == ownServer
+            else { return }
+            ownModels = ids.contains(ownModel) ? ids : [ownModel] + ids
+        }
     }
 
     // MARK: H account
 
     func connect() {
-        guard loginTask == nil, !hasHoloKey else { return }
+        guard loginTask == nil, !hasHoloKey, !localOnly else { return }  // H may stand in for the server of the user
         let id = "HOLO_API_KEY"
         checks[id] = nil
         drafts[id] = nil
@@ -128,7 +219,7 @@ import SwiftUI
             do {
                 try await HSignIn.connect { [weak self] in
                     self?.signIn = .finishing
-                    NSApp.activate(ignoringOtherApps: true)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
                 }
                 guard !Task.isCancelled else { return }
                 signIn = .idle
@@ -137,7 +228,7 @@ import SwiftUI
                 check(id)
             } catch {
                 guard !Task.isCancelled else { return }
-                if error as? HSignIn.Failure == .denied { NSApp.activate(ignoringOtherApps: true) }
+                if error as? HSignIn.Failure == .denied { NSApplication.shared.activate(ignoringOtherApps: true) }
                 signIn = .failed((error as? HSignIn.Failure)?.errorDescription ?? "Sign-in failed. Please try again.")
             }
             loginTask = nil
@@ -153,6 +244,9 @@ import SwiftUI
 
     func leaveVault() {
         cancelSignIn()
+        cancelOwnServer()
+        ownKey = ""
+        source = ownServer == nil ? .h : .own  // a choice that was not completed changes nothing
         for id in replacing { cancelEdit(id) }
         drafts.removeAll()
     }
@@ -176,7 +270,7 @@ import SwiftUI
             }
             elevenWaiting = false
             loginTask = nil
-            NSApp.activate(ignoringOtherApps: true)
+            NSApplication.shared.activate(ignoringOtherApps: true)
         }
     }
 
@@ -240,7 +334,7 @@ import SwiftUI
     var hasVoice: Bool {
         switch localVoice {
         case .ready, .downloading, .preparing: return true
-        case .absent, .failed: return hasElevenLabs
+        case .absent, .failed: return hasElevenLabs && !localOnly
         }
     }
 
@@ -253,6 +347,8 @@ import SwiftUI
     }
 
     func refreshKeys() {
+        ownServer = OwnServer.current
+        ownModel = Preferences.model ?? HoloModels.main
         elevenConnected = ElevenLabsConnection.connected
         for item in Vault.items {
             inVault[item.id] = Vault.has(item.id)
@@ -406,7 +502,7 @@ import SwiftUI
     static var needsSetup: Bool {
         !Preferences.setupDone
             || !Terms.accepted
-            || HoloClient.clientKey == nil
+            || Credentials.modelKey() == nil
             || !AXIsProcessTrusted()
     }
 }

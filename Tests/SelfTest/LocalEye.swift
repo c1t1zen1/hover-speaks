@@ -10,6 +10,10 @@ func localEyeChecks() {
     board.box(100, 200, 18, 18, 0x16A34A)
     let told = LocalEye.missed(["food"], board.pixels(side: Pixels.fine), zone: CGRect(x: 200, y: 100, width: 400, height: 800))
     check(told.contains("red at 510,320") && told.contains("green at 309,518"), "what can be pointed at is listed, on the whole screen: \(told)")
+    let pixels = LocalEye.missed(["food"], board.pixels(side: Pixels.fine), zone: CGRect(x: 200, y: 100, width: 400, height: 800)) {
+        ClickScale.pixels.shown($0, $1, picture: CGSize(width: 2000, height: 1000))
+    }
+    check(pixels.contains("red at 1020,32") && !pixels.contains("1000"), "in the numbers of a model that counts pixels: \(pixels)")
 
     // Pong: a paddle that is held, a target that crosses.
     do {

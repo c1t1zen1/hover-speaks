@@ -24,11 +24,14 @@ class HotView: NSView {
     override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { pressed = true }
+    private var press = NSPoint.zero
+    override func mouseDown(with event: NSEvent) { pressed = true; press = NSEvent.mouseLocation }
     override func mouseDragged(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {
         pressed = false
-        if bounds.insetBy(dx: -4, dy: -4).contains(convert(event.locationInWindow, from: nil)) { action?() }
+        // It may have moved away under a pointer that stayed: that is still a click.
+        let p = NSEvent.mouseLocation, stayed = hypot(p.x - press.x, p.y - press.y) <= 4
+        if stayed || bounds.insetBy(dx: -4, dy: -4).contains(convert(event.locationInWindow, from: nil)) { action?() }
     }
 }
 
@@ -96,7 +99,7 @@ final class ChipButton: HotView {
     required init?(coder: NSCoder) { fatalError() }
 
     private var words: NSAttributedString {
-        let ink = filled ? H.ink : hot || size >= 13 ? H.limestone : H.steel
+        let ink = filled ? H.ink : hot || size >= 13 ? H.limestone : H.mist
         return NSAttributedString(string: title, attributes: [.font: H.sans(size, 500), .foregroundColor: ink])
     }
 
@@ -118,8 +121,10 @@ final class ChipButton: HotView {
 
 /// The small cross: quiet, on a disc under the pointer.
 final class CloseCross: HotView {
+    static let side: CGFloat = 20
+
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
         describe("Close")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -133,7 +138,7 @@ final class CloseCross: HotView {
         path.move(to: NSPoint(x: arms.minX, y: arms.minY)); path.line(to: NSPoint(x: arms.maxX, y: arms.maxY))
         path.move(to: NSPoint(x: arms.minX, y: arms.maxY)); path.line(to: NSPoint(x: arms.maxX, y: arms.minY))
         path.lineWidth = 1.4; path.lineCapStyle = .round
-        H.paper.withAlphaComponent(hot ? 1 : 0.5).setStroke()
+        H.paper.withAlphaComponent(hot ? 1 : 0.7).setStroke()
         path.stroke()
     }
 }

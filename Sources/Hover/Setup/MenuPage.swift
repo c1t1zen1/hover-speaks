@@ -45,11 +45,12 @@ private struct MenuRow: View {
 
     private static let switches: Set<Selector> = [
         #selector(AppDelegate.toggleRecording), #selector(AppDelegate.toggleBackground), #selector(AppDelegate.toggleLiveCaptions),
-        #selector(AppDelegate.toggleSpeakReplies),
+        #selector(AppDelegate.toggleGlassLook), #selector(AppDelegate.toggleSpeakReplies),
     ]
     /// Submenus where one line is chosen: the button says which.
     private static let choices: Set<Selector> = [
         #selector(AppDelegate.setSpeechEngine(_:)), #selector(AppDelegate.setSpokenInput(_:)), #selector(AppDelegate.setVoiceChoice(_:)),
+        #selector(AppDelegate.setScreenshotSize(_:)),
     ]
 
     var body: some View {

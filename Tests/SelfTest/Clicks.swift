@@ -125,6 +125,58 @@ import Foundation
         check(
             Agent.onlyKeys(["hotkey"]) && Agent.onlyKeys(["press_keys", "hotkey"]) && !Agent.onlyKeys(["click", "hotkey"])
                 && !Agent.onlyKeys(["write"]) && !Agent.onlyKeys([]), "only a step made of keys is judged on the whole screen")
+        // A “+” with its number on the left, as in a shopping cart. The pointer is in the picture, `off` pixels from where it was
+        // aimed at first.
+        func stepper(_ n: String, pointer off: CGFloat = 0, left: CGFloat = 70) -> Frame {
+            render {
+                let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.black]
+                (n as NSString).draw(at: NSPoint(x: 640 - left, y: 392), withAttributes: style)
+                ("+" as NSString).draw(at: NSPoint(x: 636, y: 392), withAttributes: style)
+                let tip = NSPoint(x: 640 + off, y: 400), arrow = NSBezierPath()
+                arrow.move(to: tip)
+                arrow.line(to: NSPoint(x: tip.x, y: tip.y - 17)); arrow.line(to: NSPoint(x: tip.x + 12, y: tip.y - 12)); arrow.close()
+                NSColor.black.setFill(); arrow.fill()
+                NSColor.white.setStroke(); arrow.stroke()
+            }
+        }
+        func plus(_ frame: Frame, off: CGFloat = 0) -> PointerAction {
+            var click = PointerAction(name: "click", args: ["element": "Plus button", "x": Double(640 + off) / 1.28, "y": 500])!
+            click.view = ViewPrint.of(frame.jpeg)
+            click.picture = frame.jpeg
+            return click
+        }
+        /// The clicks held, for the number on screen before each and where the pointer then is.
+        func heldAt(_ screens: [(n: String, off: CGFloat)]) -> [Int] {
+            var clicks = PointerGuard(), held: [Int] = []
+            for (i, s) in screens.enumerated() {
+                let click = plus(stepper(s.n, pointer: s.off), off: s.off)
+                if clicks.check(click, step: i + 1, name: "click", log: { _, _, _ in }) == nil { clicks.record(click) } else { held.append(i + 1) }
+            }
+            return held
+        }
+        let three = stepper("3"), four3 = stepper("4")
+        check(ViewPrint.same(ViewPrint.of(three.jpeg), ViewPrint.of(four3.jpeg)), "one digit is lost in the print of a screen")
+        check(FrameDiff.effect(three, four3, focus: center) == .unchanged, "and in the effect of a click")
+        let here = [(x: 500.0, y: 500.0)], aimed = [(x: 503.0, y: 500.0), (x: 500.0, y: 500.0)]
+        check(FrameDiff.changedBeside(here, three.jpeg, four3.jpeg), "it is seen beside the click")
+        check(FrameDiff.changedBeside(here, stepper("1").jpeg, stepper("2").jpeg), "from 1 to 2 as well")
+        check(FrameDiff.changedBeside(here, stepper("3", left: 170).jpeg, stepper("4", left: 170).jpeg), "in the middle of a wide control too")
+        check(!FrameDiff.changedBeside(here, three.jpeg, stepper("3").jpeg), "the same number is no change")
+        check(!FrameDiff.changedBeside(aimed, stepper("3", pointer: 4).jpeg, three.jpeg), "nor is the pointer a few pixels away")
+        check(!FrameDiff.changedBeside([(x: 100, y: 100)], three.jpeg, four3.jpeg), "nor a number far from the click")
+        check(!FrameDiff.changedBeside(here, three.jpeg, Data()), "without a picture, nothing is said to change")
+        check(heldAt(["1", "2", "3", "4", "5", "6", "7", "8"].map { ($0, 0) }) == [], "from 1 to 9 with the same “+”")
+        check(heldAt([("1", 0), ("2", 4), ("3", -3), ("4", 2), ("5", 0)]) == [], "aimed a little differently each time too")
+        check(heldAt([("1", 0), ("2", 0), ("3", 0), ("3", 0)]) == [4], "a “+” that stops at 3 is held")
+        check(heldAt([("3", 0), ("3", 4), ("3", -3), ("3", 2)]) == [4], "one that never worked too, wherever the pointer is on it")
+        check(heldAt([("0", 0), ("1", 0), ("0", 0), ("1", 0)]) == [4], "and one that goes back and forth")
+        var counted = PointerGuard()
+        counted.record(plus(three))
+        check(!counted.counts(counted.actions.last, from: three.jpeg, to: four3.jpeg), "a first click may only show the button under the pointer")
+        counted.record(plus(four3))
+        check(counted.counts(counted.actions.last, from: four3.jpeg, to: stepper("5").jpeg), "a second one that changes the number did something")
+        check(!counted.counts(counted.actions.last, from: four3.jpeg, to: stepper("4").jpeg), "one that leaves it did not")
+        check(!counted.counts(nil, from: three.jpeg, to: four3.jpeg), "a step without a click has no number beside it")
         check(FrameDiff.effect(open, moved, focus: center) == nil, "a moved window cannot supply progress")
         let invalid = Frame(jpeg: Data(), pixelSize: open.pixelSize, bounds: open.bounds, displayID: 1)
         check(FrameDiff.effect(open, invalid, focus: center) == nil, "missing pixels give no verdict")
@@ -270,6 +322,24 @@ import Foundation
             "held twice, the task stops")
         check(events == ["repeatBlocked", "repeatBlocked"], "each hold is logged")
 
+        // The same spot, with the screen before each click: the steps held, once the task is done or stopped.
+        func holds(_ screens: [UInt8], on element: String = "Next button") -> [Int] {
+            var row = PointerGuard(), steps: [Int] = []
+            for (step, shade) in screens.enumerated() {
+                var click = at(900, 940, element)
+                click.view = [UInt8](repeating: shade, count: 64 * 36)
+                if row.check(click, step: step + 1, name: "click", log: log) == nil { row.record(click) } else { steps.append(step + 1) }
+            }
+            return steps
+        }
+        check(holds([0, 20, 40, 60, 80, 100, 120, 140]) == [], "eight pages of an installer, with Next at the same place")
+        check(holds([0, 0, 0, 0]) == [4], "a button that does nothing is held at the fourth click")
+        check(holds([0, 90, 0, 90], on: "Mute") == [4], "a toggle that comes back to where it was too")
+        check(holds([0, 20, 40, 60, 60, 80]) == [5], "a page that stays is held, and the next page goes on")
+        var pages = PointerGuard()
+        for _ in 0..<4 { pages.record(at(900, 940, "Next button")) }
+        check(pages.repeatNote(after: pages.actions.last) == nil, "a fourth click that was let go gets no note about a third")
+
         func again(_ first: PointerAction, _ second: PointerAction) -> Bool {
             var clicks = PointerGuard()
             clicks.record(first)
@@ -295,6 +365,35 @@ import Foundation
         for _ in 0..<2 { form.record(at(100, 100, "From")); form.record(at(400, 100, "Search")) }
         form.progressed()
         check(form.check(at(102, 101, "From"), step: 5, name: "click", log: log) == nil, "the same form for the next city, once a price is noted, is no loop")
+
+        // A text typed before each click, on result pages that look alike: the clicks held.
+        func holds(typing texts: [String], then elements: [String]) -> [Int] {
+            var search = PointerGuard(), held: [Int] = [], count = 0
+            for text in texts {
+                search.wrote(text)
+                for (i, element) in elements.enumerated() {
+                    count += 1
+                    let click = at(160 + 260 * i, 560, element)
+                    if search.check(click, step: count, name: "click", log: log) == nil { search.record(click) } else { held.append(count) }
+                }
+            }
+            return held
+        }
+        check(holds(typing: ["lemons", "eggs", "sugar", "flour", "butter"], then: ["Add button"]) == [], "Add at the same place, for each product searched")
+        check(holds(typing: ["taxi", "hotel", "34.50", "receipt"], then: ["Search mail", "Clear search"]) == [], "another word searched each time is no loop")
+        check(holds(typing: ["taxi", "Taxi", " taxi ", "taxi"], then: ["Search button"]) == [4], "the same word again is no progress")
+        check(holds(typing: ["taxi", "hotel", "taxi", "hotel", "taxi"], then: ["Search button"]) == [5], "nor are two words in turn")
+        check(holds(typing: ["", "", "", ""], then: ["Save button"]) == [4], "nor is an empty text")
+        var box = PointerGuard()
+        box.record(at(300, 400, "Newsletter checkbox"))
+        box.record(at(500, 300, "Name field"))
+        box.wrote("Camille")
+        check(held(box.check(at(300, 400, "Newsletter checkbox"), step: 4, name: "click", log: log)) != nil, "a checkbox ticked before a text is still held")
+        var long = PointerGuard()
+        for i in 0..<12 { long.record(at(50 + 70 * i, 200, "Row \(i)")) }
+        long.wrote("notes")
+        for _ in 0..<3 { long.record(at(500, 900, "Save button")) }
+        check(held(long.check(at(500, 900, "Save button"), step: 16, name: "click", log: log)) != nil, "clicks after a text count once the oldest are dropped")
 
         var tiles = PointerGuard()
         tiles.record(at(200, 300, "Photo tile"))
@@ -394,4 +493,16 @@ import Foundation
         HoloTools.translate(name: "hotkey", args: ["keys": "[\"Enter\"]"]).lines == ["press return"]
             && HoloTools.translate(name: "hotkey", args: ["keys": "['cmd', 'l']"]).lines == ["press cmd+l"],
         "a list written as text (\"[\\\"Enter\\\"]\") is read as keys")
+}
+
+// Where a drag may begin and end.
+@MainActor func dragEndChecks() {
+    let start = CGPoint(x: 100, y: 100), end = CGPoint(x: 400, y: 300)
+    func why(_ covered: CGPoint...) -> String? {
+        Executor.dragRefusal(from: start, to: end) { covered.contains($0) ? "That point is covered by Hover's own panel." : nil }
+    }
+    check(why() == nil, "both ends are what Holo saw")
+    check(why(start)?.contains("where it starts. That point is covered") == true, "not from Hover's own panel")
+    check(why(end)?.contains("where it ends. That point is covered") == true, "nor onto it")
+    check(why(start, end)?.contains("starts") == true, "the start is told first")
 }

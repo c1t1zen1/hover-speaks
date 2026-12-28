@@ -116,6 +116,25 @@ func voiceChoiceChecks() {
             check(heard == sentences, "\(talk), \(phase): \(heard)")
         }
     }
+    // The next request comes while “Done” is still on its way: it is said all the same. Not when the user stops Hover or starts to talk.
+    for (next, expected) in [({ $0.nextRequest() }, 1), ({ $0.stop(nil) }, 0), ({ $0.stop("Stopped") }, 0)] as [((Agent) -> Void, Int)] {
+        let (agent, silent) = speaker()
+        silent.apple.answer("Done.", .slow(0.2))
+        agent.emit(0, .completed)
+        next(agent)
+        let over = await silent.silence()
+        let heard = silent.speaker.played > 0 ? 1 : 0
+        check(over && heard == expected && !silent.mouth.busy, "“Done” is heard \(expected) times, then it is quiet: \(silent.speaker.played), \(over)")
+    }
+    // The user began to talk while it was on its way: a request from elsewhere does not make Hover talk over them.
+    let (agent, silent) = speaker()
+    silent.apple.answer("Done.", .slow(0.2))
+    agent.emit(0, .completed)
+    agent.aloud.userTalks(true)
+    agent.nextRequest()
+    check(!silent.mouth.busy, "nothing is left to say")
+    _ = await silent.silence()
+    check(silent.speaker.played == 0, "and nothing is said: \(silent.speaker.played)")
     for stop in ["Stopped", InputDriver.interrupted] {
         let (agent, silent) = speaker()
         agent.emit(0, .failed(stop))
@@ -195,7 +214,7 @@ func voiceChoiceChecks() {
         agent.stop(nil)
         return (given, silent)
     }
-    let over = await asking("yes", after: true), under = await asking("yes", after: false), no = await asking("no", after: false)
+    let over = await asking("Hover, yes", after: true), under = await asking("yes", after: false), no = await asking("no", after: false)
     check(over.answer == .yes, "a yes after the question: \(over.answer.map { "\($0)" } ?? "none")")
     check(under.answer == nil, "a yes under the question is none: \(under.answer.map { "\($0)" } ?? "none")")
     check(under.silent.apple.sentences.count == 2, "and it is asked once more: \(under.silent.apple.sentences)")

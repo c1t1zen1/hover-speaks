@@ -84,7 +84,7 @@ import Foundation
         ("click", ["element": "Dark", "x": 483, "y": 305], ["click 483,305"]),
         ("double_click", ["x": 12.6, "y": 990], ["doubleclick 13,990"]),
         ("right_click", ["x": "700", "y": "20"], ["rightclick 700,20"]),
-        ("click", ["x": 1400, "y": -5], ["click 1000,0"]),
+        ("click", ["x": 1009, "y": -5], ["click 1000,0"]),
         ("click", ["x": 20, "y": 30, "hold": "shift"], ["click 20,30 shift"]),
         ("double_click", ["x": 20, "y": 30, "hold": "Command+Shift"], ["doubleclick 20,30 cmd+shift"]),
         ("click", ["x": 20, "y": 30, "hold": ""], ["click 20,30"]),
@@ -98,7 +98,7 @@ import Foundation
         ("edit_text", ["find": "", "part": "last_sentence", "text": ""], [#"edittext {"part":"last_sentence","text":""}"#]),
         ("edit_text", ["part": "selection", "text": "x", "x": 500, "y": 80], [#"edittext {"part":"selection","text":"x"}"#]),
         ("hotkey", ["keys": "Command+Shift+T"], ["press cmd+shift+t"]),
-        ("hotkey", ["keys": ["ctrl", "c"]], ["press ctrl+c"]),
+        ("hotkey", ["keys": ["ctrl", "c"]], [onWindows ? "press cmd+c" : "press ctrl+c"]),
         ("hotkey", ["keys": "Enter"], ["press return"]),
         ("hotkey", ["keys": "cmd space"], ["press cmd+space"]),
         ("scroll", ["x": 500, "y": 600, "direction": "down", "amount": 50], ["move 500,600", "scroll 800"]),
@@ -160,4 +160,17 @@ import Foundation
         ],
         "press_keys")
     check(HoloTools.translate(name: "press_keys", args: ["keys": "down, right"]).lines == ["press down", "wait 50", "press right"], "press_keys as a string")
+
+    // The tools outside HoloTools.schemas that look at the screenshot. A diagram's places are on its drawing.
+    var lists: [[String: Any]] = [Watch.schema, Reflex.schema, Reflex.againSchema, Notebook.tool, RiskJudge.tool, OutcomeVerifier.tool]
+    lists += [RequestReading.tool, Guesses.tool, PixelArt.tool, PixelArt.pickTool]
+    let more: [[[String: Any]]] = [MadeTool.schemas, Locate.tools, Locate.splitTool, WindowTask.tools, BackgroundRequest.tools]
+    for tools in more { lists += tools }
+    check(undecidedPoints(lists).isEmpty, "their points are listed in ClickScale.places: \(undecidedPoints(lists))")
+    check(ClickScale.places["diagram"] == nil, "a diagram is placed on its own drawing")
+
+    check(RiskJudge.target(["x": 1008, "y": -10])?.point == "1000,0", "a click just past an edge goes to it")
+    for args in [["x": 1320, "y": 400], ["x": 500, "y": -11], ["x": "nan", "y": 5]] as [[String: Any]] {
+        check(RiskJudge.target(args) == nil, "no target off the screen: \(args)")
+    }
 }

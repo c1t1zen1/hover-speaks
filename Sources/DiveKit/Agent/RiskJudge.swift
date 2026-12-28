@@ -30,7 +30,7 @@ public enum RiskJudge {
     /// Clicks the judge looks at.
     public static let verbs: Set<String> = ["click", "double_click", "right_click"]
 
-    /// The point and element of a click tool call, on the 0–1000 grid.
+    /// The point and element of a click tool call, on the 0–1000 grid. Nil: no point, or one off the screen.
     public static func target(_ args: [String: Any]) -> (x: Double, y: Double, point: String, element: String)? {
         func num(_ key: String) -> Double? {
             if let d = args[key] as? Double { return d }
@@ -38,9 +38,9 @@ public enum RiskJudge {
             if let s = args[key] as? String { return Double(s.trimmingCharacters(in: .whitespaces)) }
             return nil
         }
-        guard let x = num("x").map({ min(1000, max(0, $0)) }), let y = num("y").map({ min(1000, max(0, $0)) }) else { return nil }
+        guard let x = num("x"), let y = num("y"), let at = HoloTools.onScreen(x, y) else { return nil }
         let element = (args["element"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "the element at this point"
-        return (x, y, "\(Int(x.rounded())),\(Int(y.rounded()))", element)
+        return (at.x, at.y, "\(Int(at.x.rounded())),\(Int(at.y.rounded()))", element)
     }
 
     static let system = """

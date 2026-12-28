@@ -77,8 +77,8 @@ final class LocalEye {
     var names: [String] { followed.map(\.name) }
 
     /// For Holo, when nothing is where it pointed: told only that, it pointed at the same place thirty times. `zone`: where
-    /// `shown` is on the screen, from 0 to 1000.
-    static func missed(_ names: [String], _ shown: Pixels, zone: CGRect) -> String {
+    /// `shown` is on the screen, from 0 to 1000. `place`: how a model that counts another way is told of a point.
+    static func missed(_ names: [String], _ shown: Pixels, zone: CGRect, place: ((Double, Double) -> String)? = nil) -> String {
         var colours = Colours()
         colours.learn(shown)
         let cells = colours.index(shown), total = Double(cells.count)
@@ -92,12 +92,12 @@ final class LocalEye {
                 seen[colour, default: 0] += 1
                 guard seen[colour]! <= 3 else { return nil }  // many parts of one thing
                 let x = zone.minX + shape.x / Double(shown.width) * zone.width, y = zone.minY + shape.y / Double(shown.height) * zone.height
-                return "\(colour) at \(Int(x)),\(Int(y))"
+                return "\(colour) at " + (place?(x, y) ?? "\(Int(x)),\(Int(y))")
             }.prefix(9)
         return "Nothing stands out where you pointed for \(names.joined(separator: ", "))."
             + (found.isEmpty
                 ? " Point at its middle."
-                : " What stands out in the zone, x,y from 0 to 1000 of the screen: \(found.joined(separator: "; ")). Point at these places.")
+                : " What stands out in the zone, x,y \(place == nil ? "from 0 to 1000 of the screen" : "on the screenshot"): \(found.joined(separator: "; ")). Point at these places.")
     }
 
     /// To start over in the same place: where the things are is to be found again.
@@ -117,7 +117,7 @@ final class LocalEye {
         (look.columns, look.rows) = (Self.mesh, Self.mesh)
         look.taken = (0..<Self.mesh).map { r in
             String(
-                (0..<Self.mesh).map { c in
+                (0..<Self.mesh).map { c -> Character in
                     let x = (c * 2 + 1) * w / (Self.mesh * 2), y = (r * 2 + 1) * h / (Self.mesh * 2)
                     return empty.contains(cells[y * w + x]) ? "." : "x"
                 })

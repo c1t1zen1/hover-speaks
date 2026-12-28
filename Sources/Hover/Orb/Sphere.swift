@@ -64,11 +64,13 @@ struct Sphere {
     var level = 0.0
     /// The user's pointer, in the units of the dots. The dots lean to it.
     var pointer: SIMD2<Double>?
+    /// What the eyes of the octopus look at: the pointer, whoever has it.
+    var gaze: SIMD2<Double>?
     private var felt = SIMD2<Double>()
     private var touch = 0.0
-    private var time = Double.random(in: 0...9)
+    private(set) var time = Double.random(in: 0...9)
     /// Since the state began.
-    private var age = 0.0
+    private(set) var age = 0.0
     private var turn = 0.0, spin = State.waiting.spin
 
     init() {
@@ -81,6 +83,9 @@ struct Sphere {
             dots[i].at = aim.at; dots[i].light = aim.light
         }
     }
+
+    /// Where the pointer pulls, once it is felt.
+    var lean: SIMD2<Double>? { touch > 0.3 ? felt : nil }
 
     /// It has settled: under Reduce Motion, another frame would show nothing new.
     var isCalm: Bool { age > 1 && touch < 0.004 && pointer == nil }
@@ -270,6 +275,22 @@ struct Sphere {
 /// The sphere on screen, with room for the dots that fly past its edge.
 final class SphereView: NSView {
     var sphere = Sphere()
+    /// An octopus of glass instead of the dots.
+    var glass = false {
+        didSet {
+            guard glass != oldValue else { return }
+            octopus = glass ? Octopus { [weak self] in self?.tick(0) } : nil
+            tick(0)
+        }
+    }
+    private var octopus: Octopus?
+    /// The user is speaking.
+    var hearing = false
+    /// Hover is: how far its mouth is open.
+    var speech: Float?
+    /// The image before a jump, on its way out.
+    private let ghost = CALayer()
+    private var cuts = 0
     private let radius: CGFloat
 
     /// `size`: the sphere's own, in the middle of a view that may be larger.
@@ -277,14 +298,26 @@ final class SphereView: NSView {
         radius = size / 2
         super.init(frame: .zero)
         wantsLayer = true
+        ghost.opacity = 0
+        layer?.addSublayer(ghost)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func tick(_ dt: CGFloat) {
         sphere.tick(Double(dt))
+        let scale = window?.backingScaleFactor ?? 2
+        octopus?.tick(sphere, hearing: hearing, speech: speech, Double(dt))
+        let painted = octopus.map { $0.isMissing ? image(scale: scale) : $0.image() } ?? image(scale: scale)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.contents = image(scale: window?.backingScaleFactor ?? 2)
+        ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.2)
+        if let octopus, octopus.cuts != cuts {
+            cuts = octopus.cuts
+            ghost.frame = bounds
+            ghost.contents = layer?.contents
+            ghost.opacity = 1
+        }
+        layer?.contents = painted
         CATransaction.commit()
     }
 
@@ -315,6 +348,10 @@ final class SphereView: NSView {
                 }
             }
         }
+        return Self.image(pixels, side: side, space: space)
+    }
+
+    private static func image(_ pixels: [SIMD4<Float>], side: Int, space: CGColorSpace) -> CGImage? {
         var bytes = Data(count: 4 * side * side)
         bytes.withUnsafeMutableBytes { raw in
             let out = raw.bindMemory(to: UInt32.self)

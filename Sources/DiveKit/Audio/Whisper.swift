@@ -5,16 +5,18 @@ import Foundation
 /// ElevenLabs is then off; Parakeet, when it is on this Mac, still shows
 /// the words as they come, and the pod's Whisper gives the final words of every utterance up to 30 s.
 public enum WhisperGPU {
-    private static let session: URLSession = {
+    private static let session = make(URL(string: "https://example.com")!), localSession = make(URL(string: "http://127.0.0.1")!)
+    private static func make(_ url: URL) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 8
-        return URLSession(configuration: c)
-    }()
+        return LocalOnly.session(c, for: url)
+    }
+    private static func session(for url: URL) -> URLSession { LocalOnly.isLoopback(url) ? localSession : session }
 
     /// The GPU Whisper endpoint (…/v1) when the speech engine is `whisper-gpu`, otherwise nil.
     public static var remote: URL? {
         guard Preferences.speechEngine == "whisper-gpu" else { return nil }
-        return URL(string: Preferences.whisperURL ?? "http://127.0.0.1:18004/v1")
+        return URL(string: Preferences.whisperURL ?? "http://127.0.0.1:18004/v1").flatMap { LocalOnly.allows($0) ? $0 : nil }
     }
     /// The served model name on the GPU endpoint.
     public static var remoteModel: String { Preferences.whisperGPUModel }
@@ -25,7 +27,7 @@ public enum WhisperGPU {
         for _ in 0..<30 {
             var request = URLRequest(url: remote.appendingPathComponent("models")); request.timeoutInterval = 3
             authorize(&request, remote)
-            if ((try? await session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode == 200 { return true }
+            if ((try? await session(for: remote).data(for: request))?.1 as? HTTPURLResponse)?.statusCode == 200 { return true }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         return false
@@ -34,7 +36,7 @@ public enum WhisperGPU {
     /// 16 kHz mono 16-bit PCM → text. `prompt` biases the vocabulary.
     public static func transcribe(pcm: Data, prompt: String) async throws -> String {
         guard let remote else { return "" }
-        let (data, _) = try await session.data(for: remoteRequest(remote, pcm: pcm, prompt: prompt))
+        let (data, _) = try await session(for: remote).data(for: remoteRequest(remote, pcm: pcm, prompt: prompt))
         let text = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["text"] as? String ?? ""
         return clean(text)
     }

@@ -10,12 +10,15 @@ import DiveKit
     init(lines: @escaping () -> [NSMenuItem]) {
         self.lines = lines
         super.init()
-        item.button?.image = Self.mark()
+        dress()
         item.button?.toolTip = AppDelegate.branch.map { "\(AppIdentity.name), \($0)" } ?? AppIdentity.name
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
     }
+
+    /// The app's mark, or the octopus (`glassLook`).
+    func dress() { item.button?.image = Preferences.glassLook ? Self.octopus() : Self.mark() }
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
@@ -33,6 +36,19 @@ import DiveKit
         image.accessibilityDescription = AppIdentity.name
         return image
     }
+
+    /// The octopus, its eyes and mouth left clear. A template image too.
+    private static func octopus() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.translateBy(x: bounds.midX, y: bounds.midY)
+            Octopus.mark(context)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = AppIdentity.name
+        return image
+    }
 }
 
 extension AppDelegate {
@@ -44,6 +60,11 @@ extension AppDelegate {
             return item
         }
         var out = Self.branch.map { [NSMenuItem(title: $0, action: nil, keyEquivalent: ""), .separator()] } ?? []
+        if LocalOnly.on {
+            let promise = NSMenuItem(title: "Nothing Leaves This Mac", action: nil, keyEquivalent: "")
+            promise.image = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil)
+            out += [promise, .separator()]
+        }
         out += [
             line("Show Hover", #selector(openBar), "h", [.control, .command]),
             line(agent.voiceActive ? "Stop Listening" : "Start Listening", #selector(toggleVoiceFromMenuBar), "h", .control),
@@ -73,5 +94,4 @@ extension AppDelegate {
     static var branch: String? { Bundle.main.object(forInfoDictionaryKey: "HoverBranch") as? String }
 
     @objc func toggleVoiceFromMenuBar() { toggleVoice() }
-    @objc func forgetConversation() { agent.forgetConversation() }
 }

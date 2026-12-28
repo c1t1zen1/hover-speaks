@@ -2,7 +2,7 @@ import Foundation
 
 /// The sound of one sentence as it comes from a voice (24 kHz mono PCM16, in pieces of any size). It begins with the first word, ends with the
 /// same short pause whatever the voice, and has soft edges: a sentence follows the one before without a click.
-struct SpeechSound {
+public struct SpeechSound {
     static let rate = 24_000.0
     /// The pause after a sentence (s).
     static let pause = 0.15
@@ -15,12 +15,14 @@ struct SpeechSound {
     /// Samples played so far.
     private var given = 0
     /// Something can be heard in it.
-    private(set) var audible = false
+    public private(set) var audible = false
 
-    static func seconds(_ sound: Data) -> TimeInterval { Double(sound.count / 2) / rate }
+    public init() {}
+
+    public static func seconds(_ sound: Data) -> TimeInterval { Double(sound.count / 2) / rate }
 
     /// The next piece → what can be played now.
-    mutating func add(_ piece: Data) -> Data {
+    public mutating func add(_ piece: Data) -> Data {
         decode(piece)
         guard let loud = pending.lastIndex(where: Self.isLoud) else {
             // Silence before the first word is left out, silence after a word may be its end.
@@ -37,7 +39,7 @@ struct SpeechSound {
     }
 
     /// The sentence is over → the rest of it.
-    mutating func end() -> Data {
+    public mutating func end() -> Data {
         guard audible else { return Data() }
         let words = (pending.lastIndex(where: Self.isLoud) ?? -1) + 1
         if pending.count - words < Self.edge {

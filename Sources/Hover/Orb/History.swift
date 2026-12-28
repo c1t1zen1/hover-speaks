@@ -5,6 +5,8 @@ import DiveKit
 /// on one opens it in place. "Quit" is at the end.
 final class History: NSView {
     private static let foot: CGFloat = 42
+    /// Another exchange opens, or it scrolls: it has to be laid out again.
+    var onChange: (() -> Void)?
     let quit = ChipButton("Quit", size: 12)
     /// The user chose an exchange, or their pointer rests on it: it is shown whole.
     private(set) var whole = false
@@ -31,6 +33,7 @@ final class History: NSView {
             let row = ExchangeRow(exchange, width: width)
             row.title.action = { [weak self] in
                 self?.opened = exchange.id; self?.whole = true
+                self?.onChange?()
             }
             addSubview(row)
             return row
@@ -71,7 +74,7 @@ final class History: NSView {
         return rows.first { $0.frame.contains(p) && p.y < $0.frame.minY + $0.title.frame.height }?.title
     }
     func isOnOpenExchange(_ p: NSPoint) -> Bool { rows.contains { $0.isOpen && $0.frame.contains(p) } }
-    func scroll(by delta: CGFloat) { rows.first { $0.isOpen }?.scroll(by: delta) }
+    func scroll(by delta: CGFloat) { rows.first { $0.isOpen }?.scroll(by: delta); onChange?() }
 }
 
 /// A request and, once it is open, what came of it.
@@ -119,7 +122,7 @@ private final class ExchangeRow: NSView {
         if let shown, shown == (request, words, exchange.failed, over, width) { return }
         shown = (request, words, exchange.failed, over, width)
         title.set(request ?? "", width: width - 2 * (Self.inset + Self.pad))
-        answer.show(words ?? "", width: width - 2 * (Self.inset + Self.pad), ink: !over ? H.steel : exchange.failed ? H.alarm : nil)
+        answer.show(words ?? "", width: width - 2 * (Self.inset + Self.pad), ink: !over ? H.mist : exchange.failed ? H.alarm : nil)
     }
 
     private var words: CGFloat { ((shown?.words ?? "").isEmpty ? 0 : answer.fullHeight) + costLine }

@@ -1,3 +1,4 @@
+import AppKit
 import DiveKit
 import Sparkle
 
@@ -14,8 +15,8 @@ import Sparkle
     private var installNow: (() -> Void)?
     private var retry: Timer?
 
-    /// Nothing is sent on its own before the terms are accepted, or while the switch is off.
-    private var allowed: Bool { Terms.accepted && Preferences.checkForUpdates }
+    /// Nothing is sent on its own before the terms are accepted, while the switch is off, or while everything stays on this Mac.
+    private var allowed: Bool { Terms.accepted && Preferences.checkForUpdates && !LocalOnly.on }
 
     /// Checks now, then about once a day.
     func start() {
@@ -38,7 +39,20 @@ import Sparkle
     }
 
     /// "Check for Updates…": Sparkle's window says what it finds.
-    func check() { controller?.checkForUpdates(nil) }
+    func check() {
+        if LocalOnly.on, !agreesToAsk() { return }
+        controller?.checkForUpdates(nil)
+    }
+
+    private func agreesToAsk() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Ask GitHub for a new version?"
+        alert.informativeText =
+            "You chose that nothing leaves this Mac. This check goes online once: GitHub sees your IP address, and nothing of your work."
+        alert.addButton(withTitle: "Check Once")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
 
     /// Installs the version that is ready and opens it.
     func restart() { installNow?() }

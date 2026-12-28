@@ -113,6 +113,7 @@ enum WebFetch {
 
     static func get(_ address: String) async throws -> Page {
         let (url, site) = try url(address)
+        try LocalOnly.require(url)
         let host = url.host ?? ""
         let found = await Task.detached { resolve(host) }.value
         guard !found.isEmpty else { throw InputError("No website answers at \(host).") }

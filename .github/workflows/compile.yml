@@ -3,7 +3,7 @@ name: Compile
 # Three kinds of runner, because those with Apple silicon can take half an hour to start: the first to answer is enough.
 on:
   push:
-    branches: ['hs/**']
+    branches: ['hs/**', 'claude/**']
 permissions:
   contents: read
 concurrency:
@@ -30,3 +30,24 @@ jobs:
           # Hover is built for Apple silicon only. On an Intel runner, the tests are compiled for Intel.
           if [ "$(uname -m)" = x86_64 ]; then sed -i '' 's/arm64-apple-macos/x86_64-apple-macos/' scripts/compile.sh scripts/test.sh; rm -rf .build; fi
           HOVER_SDK="$(xcrun --show-sdk-path)" scripts/test.sh
+  # Hover in front with the real mouse, in real apps: no other test does that. First as H has it and as v1 had it, to compare.
+  control:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: H's Hover 0.1.9
+        continue-on-error: true
+        run: git worktree add -q /tmp/h 9ad764384fa5b4c08b22d8bae842b289b5c4349c && SOURCES=/tmp/h/Sources/DiveKit OUT=build/Control-h Tests/Control/run.sh
+      - name: Hover Speaks before the change
+        continue-on-error: true
+        run: git worktree add -q /tmp/v1 ee95667979d49a3a0fe46e4d1a6d54ff13e5c7fe && SOURCES=/tmp/v1/Sources/DiveKit OUT=build/Control-v1 Tests/Control/run.sh
+      - name: Keep the logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control
+          path: build/Control*/
+          retention-days: 7

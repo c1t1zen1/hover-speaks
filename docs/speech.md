@@ -16,6 +16,12 @@ Hover speaks with the best voice of your Mac for the language of the reply. It c
 Choose a voice and its speed in **Settings → Voice** (the menu's **Voice** lists some of them). If the chosen kind of voice
 makes no sound, the other kind says the sentence. Hover sends no text to a speech service to speak it.
 
+Hover asks macOS for the sound of your Mac's voices in two ways. The first gives it piece by piece. If that gives no sound
+within a second and a half, macOS's own `say` command reads the same sentence with the same voice, into a temporary file that
+is deleted at once. After two such sentences in a row, `say` goes first for ten minutes, or until the first way is quicker again.
+Its first sound comes a little later.
+To see what each way does on your Mac, without playing anything, run `.build/swiftc/release/HoverBench --voices`.
+
 ### How much it says
 
 | Setting | Hover says |
@@ -52,6 +58,8 @@ Select **Speech** in the Hover or Dock menu to change the transcription engine.
 | Gradium | Gradium | Choose **Connect Gradium** in **Vault** and paste a Studio key. Used when ElevenLabs is not connected, or when selected under **Speech**. |
 | Parakeet | Stays on this Mac | Choose **On this Mac** and download the model (483 MB). No account or key. |
 | Whisper large-v3 | Your GPU endpoint | [Set the server address](#gpu-whisper). |
+
+While Hover runs on [a model server on this Mac](models.md#where-your-data-goes), ElevenLabs, Gradium and a Whisper on another machine are off.
 
 Without a cloud connection or a custom endpoint, Parakeet transcribes on the Mac once it is downloaded.
 The selected Holo model still receives the request text and relevant screen information.
@@ -118,7 +126,8 @@ The app can prepare a response while it waits. A failed check drops that turn.
 For a minute after Hover asks you something, the check also gets that question, so a short answer such as a name counts.
 Sentences begun in the first 30 seconds after you open the microphone skip it: you have just turned to Hover.
 So does the next sentence in the 30 seconds after a request ends. A sentence taken this way does not open another 30 seconds, so
-talk in the room cannot keep Hover going. After the question about the total of an order, what you say is always checked.
+talk in the room cannot keep Hover going. After the question about the total of an order, what you say is always checked,
+and a “yes” must name Hover: “Hover, yes” ([whose yes counts](guardrails.md#whose-yes-counts)).
 A sentence that begins with Hover’s name skips the check too: “Hover, open my mail”.
 
 When Hover does nothing about a sentence, it says why:

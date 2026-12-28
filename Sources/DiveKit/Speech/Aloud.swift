@@ -196,6 +196,16 @@ import AppKit
         mouth.stop()
     }
 
+    /// The next request begins, and the user did not say it over Hover's voice: the end of the last task is still told, or a "Done" on its way
+    /// would never be heard when one request follows another. Not while the user talks: it would start over their words.
+    func handOver() {
+        guard !hearsUser else { return taken() }
+        writing = [:]
+        question = nil
+        mouth.handOver()
+        userTalks(false)
+    }
+
     /// The user's words were taken, and nothing waits for them any more.
     func taken() {
         stop()
@@ -259,6 +269,9 @@ import AppKit
 extension Agent {
     /// Esc, as any part of the app sees it: true when it only silenced Hover, and does nothing else.
     public func silences(_ event: NSEvent) -> Bool { aloud.silences(at: event.timestamp) }
+
+    /// How far a mouth is open for what Hover says now, 0…1. Nil: it says nothing.
+    public var lips: Float? { aloud.allowed ? mouth.open : nil }
 
     /// The user chose another voice: the model of the one they left is let go.
     public func voiceChanged() { if aloud.allowed { mouth.voiceChanged() } }

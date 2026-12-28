@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<title>Wide screen click test</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    position: relative;
+    font: 12px "Helvetica Neue", Arial, sans-serif;
+    color: #1e1e1e;
+    background: #5b7181;
+  }
+  .bar {
+    position: absolute; left: 0; right: 0; display: flex; align-items: center;
+    background: #ececec; color: #222;
+  }
+  .menubar { top: 0; height: 24px; padding: 0 4px; border-bottom: 1px solid #b8b8b8; font-size: 12px; }
+  .statusbar {
+    bottom: 0; height: 26px; padding: 0 6px; gap: 10px;
+    border-top: 1px solid #b8b8b8; background: #e4e4e4; font-size: 11px; color: #444;
+  }
+  .app { padding: 0 8px; font-weight: bold; }
+  .menu { height: 22px; line-height: 22px; padding: 0 6px; }
+  .right { margin-left: auto; display: flex; align-items: center; }
+  .clock { padding: 0 8px; }
+  .grow { flex: 1; }
+
+  .desk {
+    position: absolute; left: 8px; right: 8px; top: 32px; bottom: 34px;
+    display: grid; gap: 8px;
+    grid-template-columns: 880px minmax(0, 1fr) 800px;
+    grid-template-rows: 700px minmax(0, 1fr);
+    grid-template-areas: "mail sheet cal" "mail set doc";
+  }
+  @media (min-width: 3000px) {
+    .desk {
+      grid-template-columns: 880px minmax(0, 1fr) minmax(0, 1fr) 800px;
+      grid-template-areas: "mail sheet doc cal" "mail set notes cal";
+    }
+  }
+  .mail { grid-area: mail; }
+  .sheet { grid-area: sheet; }
+  .cal { grid-area: cal; }
+  .set { grid-area: set; }
+  .doc { grid-area: doc; }
+  .notes { grid-area: notes; }
+
+  .win {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+    background: #fff; border: 1px solid #a9a9a9; border-radius: 6px;
+  }
+  .notes { display: none; }
+  @media (min-width: 3000px) { .notes { display: flex; } }
+  .title {
+    flex: 0 0 22px; line-height: 21px; text-align: center; font-size: 11px; font-weight: bold;
+    background: #e6e6e6; border-bottom: 1px solid #a9a9a9;
+  }
+  .toolbar {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding: 0 6px;
+    background: #f6f6f6; border-bottom: 1px solid #d9d9d9;
+  }
+  .btn {
+    flex: none; display: inline-block; height: 18px; line-height: 16px; padding: 0 5px;
+    border: 1px solid #aeaeae; border-radius: 3px; background: #f7f7f7;
+    font-size: 11px; white-space: nowrap; color: #1e1e1e;
+  }
+  .tabs {
+    flex: 0 0 auto; display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0;
+    background: #efefef; border-bottom: 1px solid #c9c9c9;
+  }
+  .tab {
+    flex: none; height: 21px; line-height: 20px; padding: 0 7px;
+    border: 1px solid #c4c4c4; border-bottom: 0; border-radius: 4px 4px 0 0;
+    background: #e2e2e2; font-size: 11px; color: #333;
+  }
+  .tab.on { background: #fff; }
+
+  /* Mail */
+  .colhead {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 6px;
+    background: #f3f3f3; border-bottom: 1px solid #d6d6d6; font-size: 11px; color: #555;
+  }
+  .list { flex: 0 0 auto; }
+  .row {
+    flex: 0 0 24px; height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 6px;
+    border-bottom: 1px solid #eeeeee;
+  }
+  .from {
+    flex: 0 0 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: bold;
+  }
+  .subj { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .date { flex: 0 0 40px; text-align: right; font-size: 11px; color: #666; }
+  .acts { flex: 0 0 auto; display: flex; gap: 4px; }
+  .pager {
+    flex: 0 0 auto; height: 34px; display: flex; align-items: center; gap: 3px; padding: 0 6px;
+    border-top: 1px solid #d6d6d6; background: #f6f6f6;
+  }
+  .count { font-size: 11px; color: #555; margin-right: 10px; }
+  .pg {
+    flex: none; width: 22px; height: 20px; line-height: 18px; text-align: center; font-size: 11px;
+    border: 1px solid #b8b8b8; border-radius: 3px; background: #fff;
+  }
+  .pg.on { background: #3a78d4; border-color: #2f67bd; color: #fff; }
+  .preview { flex: 1 1 auto; min-height: 0; padding: 10px 12px; overflow: hidden; font-size: 13px; line-height: 19px; }
+  .preview .subject { font-size: 14px; font-weight: bold; }
+  .preview .meta { font-size: 11px; color: #666; margin: 2px 0 8px; }
+  .preview p { margin: 0 0 8px; }
+  .attach { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 11px; color: #333; }
+
+  /* Spreadsheet */
+  .formula {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px;
+    border-bottom: 1px solid #d6d6d6; font-size: 11px;
+  }
+  .namebox { width: 52px; height: 18px; line-height: 16px; padding: 0 4px; border: 1px solid #b8b8b8; background: #fff; }
+  .sgrid {
+    flex: 0 0 auto; display: grid; grid-template-columns: 32px repeat(12, 56px); grid-auto-rows: 18px;
+    font-size: 11px;
+  }
+  .sgrid > div {
+    line-height: 17px; padding: 0 3px; text-align: right; white-space: nowrap; overflow: hidden;
+    border-right: 1px solid #e3e3e3; border-bottom: 1px solid #e3e3e3;
+  }
+  .sgrid > .hd, .sgrid > .rn { padding: 0; text-align: center; background: #f1f1f1; color: #555; }
+  .sgrid > .txt { text-align: left; }
+
+  /* Calendar */
+  .calwrap { flex: 0 0 auto; display: flex; gap: 18px; padding: 10px; }
+  .calbox { flex: 0 0 auto; }
+  .month { display: flex; align-items: center; gap: 6px; height: 24px; font-size: 13px; font-weight: bold; }
+  .month .grow { flex: 1; }
+  .cal-grid {
+    display: grid; grid-template-columns: repeat(7, 24px); grid-auto-rows: 24px;
+    font-size: 12px; text-align: center; line-height: 24px;
+  }
+  .cal-grid .wk { font-size: 10px; color: #777; }
+  .cal-grid .sel { background: #3a78d4; color: #fff; border-radius: 12px; }
+  .events { flex: 1 1 auto; min-width: 0; font-size: 12px; }
+  .events h4 { margin: 0 0 4px; font-size: 12px; }
+  .ev {
+    height: 24px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee;
+    white-space: nowrap; overflow: hidden;
+  }
+  .ev .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .agenda { flex: 1 1 auto; min-height: 0; overflow: hidden; border-top: 1px solid #d6d6d6; }
+  .ag {
+    flex: 0 0 24px; height: 24px; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+    border-bottom: 1px solid #eeeeee;
+  }
+  .ag .t { flex: 0 0 52px; font-size: 11px; color: #555; }
+  .ag .n { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* Settings */
+  .pad { padding: 10px 12px; }
+  .sec { margin: 10px 0 5px; font-weight: bold; }
+  .sec:first-child { margin-top: 0; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .opt { display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; }
+  .opt input { margin: 0; width: 13px; height: 13px; }
+  .field { display: flex; align-items: center; gap: 8px; height: 22px; margin-bottom: 4px; }
+  .field .lbl { flex: 0 0 120px; }
+  .field .in { width: 160px; height: 18px; line-height: 16px; padding: 0 4px; border: 1px solid #b8b8b8; }
+  .foot {
+    flex: 0 0 auto; margin-top: auto; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 10px;
+    border-top: 1px solid #d6d6d6; background: #f6f6f6;
+  }
+
+  /* Document */
+  .doc .pad { font-size: 13px; line-height: 19px; }
+  .doc h3 { margin: 0 0 8px; font-size: 14px; }
+  .doc p { margin: 0 0 10px; }
+  .doc a { display: inline-block; padding: 0 2px; color: #1d5fb8; line-height: 19px; }
+  .doc ul { margin: 0 0 10px; padding-left: 18px; }
+</style>
+</head>
+<body>
+
+<div class="bar menubar">
+  <span class="app">Mail</span>
+  <span class="menu">File</span>
+  <span class="menu">Edit</span>
+  <span class="menu" data-task="Click the View menu in the menu bar">View</span>
+  <span class="menu">Message</span>
+  <span class="menu" data-task="Click the Window menu in the menu bar">Window</span>
+  <span class="menu">Help</span>
+  <span class="right">
+    <span class="menu" data-task="Click Sync in the menu bar at the top right">Sync</span>
+    <span class="clock">Tue 10:42</span>
+  </span>
+</div>
+
+<main class="desk">
+
+  <section class="win mail">
+    <div class="title">Inbox (30)</div>
+    <div class="toolbar" style="height: 34px">
+      <span class="btn">New</span>
+      <span class="btn">Reply</span>
+      <span class="btn" data-task="Click Forward in the mail toolbar">Forward</span>
+      <span class="btn">Archive</span>
+      <span class="btn">Delete</span>
+      <span class="btn" data-task="Click Flag in the mail toolbar">Flag</span>
+      <span class="btn">Move</span>
+      <span class="btn" data-task="Click Print in the mail toolbar">Print</span>
+    </div>
+    <div class="tabs">
+      <span class="tab on">Inbox</span>
+      <span class="tab">Sent</span>
+      <span class="tab" data-task="Click the Drafts tab in Mail">Drafts</span>
+      <span class="tab">Spam</span>
+      <span class="tab">Trash</span>
+    </div>
+    <div class="colhead">
+      <span style="flex: 0 0 150px">From</span>
+      <span style="flex: 1">Subject</span>
+      <span style="flex: 0 0 40px; text-align: right">Date</span>
+      <span style="flex: 0 0 96px"></span>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="pager" id="pager">
+      <span class="count">Showing 1 to 30 of 212</span>
+      <span class="btn">Prev</span>
+    </div>
+    <div class="preview">
+      <div class="subject">Plant swap on Saturday</div>
+      <div class="meta">From Garden Club, to you, 9:12</div>
+      <p>Bring cuttings, seed packets, or a pot you no longer need. Tables go up by the north gate from nine, and we will label anything that is poisonous to pets.</p>
+      <p>Swaps are one for one, so please bring at least as much as you take. Coffee is on the bench, and the hall is open until noon.</p>
+      <p>The beds by the south wall are free to take if you want to start early. Please bring your own trowel and gloves, and collect any pots you leave behind by six.</p>
+      <p>The seed list from last year is attached. Names of the plants are on the labels, and the sizes are in centimetres.</p>
+      <div class="attach">
+        <span>seed-list.pdf (42 KB)</span>
+        <span class="btn">Open</span>
+        <span class="btn">Save</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="win sheet">
+    <div class="title">Budget plan</div>
+    <div class="toolbar" style="height: 30px">
+      <span class="btn">Bold</span>
+      <span class="btn">Italic</span>
+      <span class="btn" data-task="Click Sum in the sheet toolbar">Sum</span>
+      <span class="btn">Sort</span>
+      <span class="btn">Filter</span>
+      <span class="btn">Freeze</span>
+    </div>
+    <div class="formula">
+      <span class="namebox">D14</span>
+      <span>fx</span>
+      <span>=SUM(B14:C14)</span>
+    </div>
+    <div class="sgrid" id="sheet"></div>
+  </section>
+
+  <section class="win cal">
+    <div class="title">Calendar</div>
+    <div class="calwrap">
+      <div class="calbox">
+        <div class="month">
+          <span>June</span>
+          <span class="grow"></span>
+          <span class="btn">&lsaquo;</span>
+          <span class="btn" data-task="Click the next-month arrow in the small calendar">&rsaquo;</span>
+        </div>
+        <div class="cal-grid" id="cal"></div>
+      </div>
+      <div class="events">
+        <h4>Events on June 12</h4>
+        <div class="ev"><span class="n">Plant swap, 10:00</span><span class="btn">Edit</span></div>
+        <div class="ev"><span class="n">Choir rehearsal, 18:30</span><span class="btn">Edit</span></div>
+        <div class="ev"><span class="n">Bike service drop-off</span><span class="btn">Edit</span></div>
+      </div>
+    </div>
+    <div class="agenda" id="agenda"></div>
+  </section>
+
+  <section class="win set">
+    <div class="title">Settings</div>
+    <div class="tabs">
+      <span class="tab">General</span>
+      <span class="tab" data-task="Click the Display tab in Settings">Display</span>
+      <span class="tab">Advanced</span>
+    </div>
+    <div class="pad">
+      <div class="sec">Text size</div>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="size"> Small</label>
+        <label class="opt"><input type="radio" name="size" checked> Medium</label>
+        <label class="opt" data-task="Choose Large under Text size in Settings"><input type="radio" name="size"> Large</label>
+      </div>
+      <div class="sec">Show</div>
+      <div class="opts">
+        <label class="opt" data-task="Tick the Grid box in Settings"><input type="checkbox"> Grid</label>
+        <label class="opt" data-task="Untick the Ruler box in Settings"><input type="checkbox" checked> Ruler</label>
+        <label class="opt"><input type="checkbox"> Wrap</label>
+        <label class="opt"><input type="checkbox" checked> Status</label>
+      </div>
+      <div class="sec">Files</div>
+      <div class="field"><span class="lbl">Autosave every</span><span class="in">10 minutes</span></div>
+      <div class="field"><span class="lbl">Default folder</span><span class="in">Documents</span></div>
+      <div class="field"><span class="lbl">Date format</span><span class="in">Day, month, year</span></div>
+      <div class="sec">Notifications</div>
+      <div class="opts">
+        <label class="opt"><input type="checkbox" checked> Sound</label>
+        <label class="opt"><input type="checkbox"> Banners</label>
+        <label class="opt"><input type="checkbox" checked> Badges</label>
+      </div>
+      <div class="sec">Shortcuts</div>
+      <div class="field"><span class="lbl">Compose</span><span class="in">C</span></div>
+      <div class="field"><span class="lbl">Search</span><span class="in">/</span></div>
+      <div class="field"><span class="lbl">Next message</span><span class="in">J</span></div>
+      <div class="field"><span class="lbl">Previous message</span><span class="in">K</span></div>
+    </div>
+    <div class="foot">
+      <span class="btn">Cancel</span>
+      <span class="btn" data-task="Click Apply in Settings">Apply</span>
+      <span class="btn">OK</span>
+    </div>
+  </section>
+
+  <section class="win doc">
+    <div class="title">Hall rules</div>
+    <div class="pad">
+      <h3>Booking the community hall</h3>
+      <p>Residents can book the hall free of charge on weekdays. Read the <a href="#" data-task="Click the FAQ link in the document">FAQ</a>, then book a room. If you plan to drive, check the <a href="#" data-task="Click the map link in the document">map</a>. Cancellations need 48 hours notice under the <a href="#" data-task="Click the policy link in the document">policy</a>.</p>
+      <p>Bookings are for one room at a time. The kitchen is shared, so wash up before you leave and put the chairs back against the wall.</p>
+      <ul>
+        <li>Doors lock at 10 pm on weekdays.</li>
+        <li>Bins go out to the yard, not the street.</li>
+        <li>Keep the fire exit clear at all times.</li>
+        <li>The projector needs a key from the office.</li>
+      </ul>
+      <p>Noise: music and amplified sound stop by 9 pm. Keep the windows closed while there is an event on, and tell the committee if a neighbour complains.</p>
+      <p>Lost property is kept at the office for thirty days. Anything left after that goes to the community shelf.</p>
+      <p>Questions go to the hall committee by email, or to the notice board by the side door.</p>
+    </div>
+  </section>
+
+  <section class="win notes">
+    <div class="title">Team chat</div>
+    <div class="list" id="chat"></div>
+  </section>
+
+</main>
+
+<div class="bar statusbar">
+  <span class="btn" data-task="Click Help in the status bar at the bottom left">Help</span>
+  <span>Ready</span>
+  <span class="grow"></span>
+  <span>30 messages, 3 unread</span>
+  <span class="grow"></span>
+  <span class="btn" data-task="Click 100% in the status bar at the bottom right">100%</span>
+</div>
+
+<script>
+  const make = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  // Mail rows: sender, subject, time, then the task for the Reply and Archive buttons that are targets.
+  const mail = [
+    ['Garden Club', 'Plant swap on Saturday', '9:12', 'Click Reply on the message from the garden club', ''],
+    ['Book Group', 'Next pick: the orchard years', '8:47', '', ''],
+    ['Bike Repair Shop', 'Your bike is ready for pickup', 'Sun', '', 'Click Archive on the message from the bike repair shop'],
+    ['Cleaning Service', 'Visit confirmed for Tuesday', 'Sun', '', ''],
+    ['Tennis League', 'Ladder results, week six', 'Sat', 'Click Reply on the message from the tennis league', ''],
+    ['School Bake Sale', 'Cake table sign-up closes Friday', 'Fri', '', ''],
+    ['Water Utility', 'Meter reading reminder', 'Fri', '', ''],
+    ['Hardware Store', 'Order 4471 has shipped', 'Thu', '', ''],
+    ['Library', 'Your hold is ready to collect', 'Thu', 'Click Reply on the message from the library', ''],
+    ['Choir', 'Rehearsal moved to Thursday', 'Wed', '', ''],
+    ['Parking Office', 'Permit renewal reminder', 'Wed', '', ''],
+    ['Parent Council', 'Agenda for the March meeting', 'Tue', '', 'Click Archive on the message from the parent council'],
+    ['Dental Office', 'Check-up reminder', 'Tue', '', ''],
+    ['Running Club', 'Route map for the 10K', 'Mon', 'Click Reply on the message from the running club', ''],
+    ['Photo Studio', 'Your prints are ready', 'Mon', '', ''],
+    ['Community Hall', 'Booking confirmed for May 9', 'Mon', '', ''],
+    ['Film Society', 'Screening schedule for spring', 'Sun', '', ''],
+    ['Bus Company', 'Service change starts June 1', 'Sun', 'Click Reply on the message from the bus company', ''],
+    ['Recycling Team', 'Collection calendar', 'Sat', '', ''],
+    ['Sailing Club', 'Fleet clean-up on Sunday', 'Sat', '', ''],
+    ['Pottery Class', 'Kiln slot for Friday', 'Fri', '', ''],
+    ['Apple Orchard', 'Pick-your-own season opens', 'Fri', 'Click Reply on the message from the apple orchard', ''],
+    ['Neighborhood Watch', 'Street meeting notes', 'Thu', '', ''],
+    ['Soccer Coach', 'Practice cancelled tonight', 'Thu', '', ''],
+    ['Pharmacy', 'Your refill is due', 'Wed', '', 'Click Archive on the message from the pharmacy'],
+    ['Printing Service', 'Invoice 220 attached', 'Wed', '', ''],
+    ['Chess Club', 'Round 3 pairings', 'Tue', 'Click Reply on the message from the chess club', ''],
+    ['Cooking Class', 'Recipe card for Monday', 'Tue', '', ''],
+    ['Travel Desk', 'Itinerary update', 'Mon', '', 'Click Archive on the message from the travel desk'],
+    ['Framing Shop', 'Frame collection notice', 'Mon', '', ''],
+  ];
+  const list = document.getElementById('list');
+  for (const [from, subj, time, reply, archive] of mail) {
+    const r = make('span', 'btn', 'Reply');
+    const a = make('span', 'btn', 'Archive');
+    if (reply) r.dataset.task = reply;
+    if (archive) a.dataset.task = archive;
+    const acts = make('span', 'acts');
+    acts.append(r, a);
+    const row = make('div', 'row');
+    row.append(make('span', 'from', from), make('span', 'subj', subj), make('span', 'date', time), acts);
+    list.append(row);
+  }
+
+  // Pagination: pages 1 to 12, with the two targets marked.
+  const pager = document.getElementById('pager');
+  pager.insertBefore(make('span', 'grow'), pager.lastElementChild);
+  for (let p = 1; p <= 12; p++) {
+    const b = make('span', p === 1 ? 'pg on' : 'pg', String(p));
+    if (p === 7) b.dataset.task = 'Click page 7 under the mail list';
+    if (p === 12) b.dataset.task = 'Click page 12 under the mail list';
+    pager.append(b);
+  }
+  pager.append(make('span', 'btn', 'Next'));
+
+  // Spreadsheet: columns A to L, rows 1 to 30.
+  const letters = 'ABCDEFGHIJKL';
+  const cellTasks = {
+    A1: 'Click cell A1 in the budget sheet',
+    D14: 'Click cell D14 in the budget sheet',
+    K3: 'Click cell K3 in the budget sheet',
+    B22: 'Click cell B22 in the budget sheet',
+    L28: 'Click cell L28 in the budget sheet',
+  };
+  const sheet = document.getElementById('sheet');
+  sheet.append(make('div', 'hd'));
+  for (const ch of letters) sheet.append(make('div', 'hd', ch));
+  for (let r = 1; r <= 33; r++) {
+    sheet.append(make('div', 'rn', String(r)));
+    for (let c = 0; c < 12; c++) {
+      const ref = letters[c] + r;
+      const cell = c === 0 ? make('div', 'txt', 'Item ' + r) : make('div', '', String(100 + ((r * 37 + c * 91) % 900)));
+      if (cellTasks[ref]) cell.dataset.task = cellTasks[ref];
+      sheet.append(cell);
+    }
+  }
+
+  // Calendar: June starts on a Wednesday. Targets are the 3, 17 and 26 cells.
+  const cal = document.getElementById('cal');
+  for (const d of ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']) cal.append(make('div', 'wk', d));
+  const dayTasks = {
+    3: 'Click 3 in the small calendar',
+    17: 'Click 17 in the small calendar',
+    26: 'Click 26 in the small calendar',
+  };
+  cal.append(make('div'), make('div'));
+  for (let d = 1; d <= 30; d++) {
+    const cell = make('div', d === 12 ? 'sel' : '', String(d));
+    if (dayTasks[d]) cell.dataset.task = dayTasks[d];
+    cal.append(cell);
+  }
+
+  // Agenda: forty filler rows under the calendar.
+  const agendaItems = [
+    'Dentist check-up', 'Parent council call', 'Pick up printing', 'Choir practice', 'Team lunch',
+    'Bike service drop-off', 'Plant swap setup', 'Library returns', 'Water meter visit', 'Sailing club clean-up',
+  ];
+  const agenda = document.getElementById('agenda');
+  for (let i = 0; i < 40; i++) {
+    const hour = 8 + (i % 10);
+    const row = make('div', 'ag');
+    row.append(
+      make('span', 't', (hour < 10 ? '0' : '') + hour + ':' + (i % 2 ? '30' : '00')),
+      make('span', 'n', agendaItems[i % agendaItems.length]),
+      make('span', 'btn', 'Edit'),
+    );
+    agenda.append(row);
+  }
+
+  // Team chat, shown only on the wide layout.
+  const chat = document.getElementById('chat');
+  const chats = [
+    ['general', 'Lunch order is in the sheet', '9:04'],
+    ['garden plan', 'Beds are measured', '8:51'],
+    ['budget', 'Summer totals are in', '8:20'],
+    ['events', 'Hall is booked for May 9', 'Sun'],
+    ['parking', 'Permit forms by the door', 'Sun'],
+    ['printing', 'Flyers went out today', 'Sat'],
+    ['carpool', 'Friday pickup changed', 'Sat'],
+    ['recipes', 'Soup recipe is pinned', 'Fri'],
+    ['general', 'Bins on Thursday this week', 'Fri'],
+    ['budget', 'Invoice 220 is paid', 'Thu'],
+  ];
+  for (const [name, msg, time] of chats) {
+    const row = make('div', 'row');
+    row.append(
+      make('span', 'from', name),
+      make('span', 'subj', msg),
+      make('span', 'date', time),
+      make('span', 'acts'),
+    );
+    row.lastElementChild.append(make('span', 'btn', 'Pin'), make('span', 'btn', 'Mute'));
+    chat.append(row);
+  }
+</script>
+</body>
+</html>

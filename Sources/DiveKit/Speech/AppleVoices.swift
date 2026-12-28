@@ -1,8 +1,17 @@
 import AVFoundation
 
-/// The voices of this Mac.
+/// The voices of this Mac. There are two ways to their sound: `AVSpeechSynthesizer`, which can give none, and `say`.
 public final class AppleVoices: SpeechEngine, @unchecked Sendable {
     public static let shared = AppleVoices()
+    /// How long the way asked first has for its first sound before the other starts beside it (s).
+    private static let patience: TimeInterval = 1.5
+
+    private let sayEngine = SayEngine()
+    private let lock = NSLock()
+    private var route = AppleRoute()
+    /// The last sentence heard came from `say`.
+    private var bySay = false
+    var readBySay: Bool { lock.withLock { bySay } }
 
     /// The user's own voice needs their permission, which Hover does not ask for. The joke voices are no help.
     private static func usable() -> [AVSpeechSynthesisVoice] {
@@ -12,20 +21,20 @@ public final class AppleVoices: SpeechEngine, @unchecked Sendable {
         }
     }
 
-    public func voices() async -> [SpeechVoice] {
-        Self.usable().map { voice in
-            let detail =
-                if voice.voiceTraits.contains(.isPersonalVoice) {
-                    "Personal Voice"
-                } else {
-                    switch voice.quality {
-                    case .premium: "Premium"
-                    case .enhanced: "Enhanced"
-                    default: ""
-                    }
+    public func voices() async -> [SpeechVoice] { Self.usable().map(Self.described) }
+
+    private static func described(_ voice: AVSpeechSynthesisVoice) -> SpeechVoice {
+        let detail =
+            if voice.voiceTraits.contains(.isPersonalVoice) {
+                "Personal Voice"
+            } else {
+                switch voice.quality {
+                case .premium: "Premium"
+                case .enhanced: "Enhanced"
+                default: ""
                 }
-            return SpeechVoice(engine: .apple, id: voice.identifier, name: voice.name, language: voice.language, detail: detail)
-        }
+            }
+        return SpeechVoice(engine: .apple, id: voice.identifier, name: voice.name, language: voice.language, detail: detail)
     }
 
     private static func voice(_ id: String?, for language: String) -> AVSpeechSynthesisVoice? {
@@ -48,25 +57,77 @@ public final class AppleVoices: SpeechEngine, @unchecked Sendable {
     }
 
     public func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error> {
+        let written: @Sendable () -> AsyncThrowingStream<Data, Error> = { Self.write(sentence, language: language, voice: voice, speed: speed) }
+        let said: @Sendable () -> AsyncThrowingStream<Data, Error> = { Self.say(sentence, language: language, voice: voice, speed: speed) }
+        return relayed(written, said)
+    }
+
+    /// The synthesizer alone. `voice` nil: the best one for the language.
+    public static func write(_ sentence: String, language: String, voice: String? = nil, speed: Double = 1) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { stream in
             let work = Synthesis(stream)
             stream.onTermination = { _ in work.stop() }  // also keeps it until the end
-            Synthesis.queue.async {
-                guard let voice = Self.voice(voice, for: language) else { return stream.finish(throwing: SpeechFailure.noVoice(language)) }
+            let asked = Synthesis.calls.run(on: work.queue) {
+                guard let found = Self.voice(voice, for: language) else { return stream.finish(throwing: SpeechFailure.noVoice(language)) }
                 let utterance = AVSpeechUtterance(string: sentence)
-                utterance.voice = voice
+                utterance.voice = found
                 utterance.rate = Self.rate(speed)
                 utterance.prefersAssistiveTechnologySettings = false
                 work.start(utterance)
             }
+            // It did not answer for the last few sentences.
+            if !asked { stream.finish(throwing: SpeechFailure.silent) }
         }
+    }
+
+    private static let lookups = MayHang()
+
+    /// `say` alone, in the same way. It does not wait for a macOS that will not say which voices it has: it reads with one of the language.
+    public static func say(_ sentence: String, language: String, voice: String? = nil, speed: Double = 1) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { stream in
+            let work = Task {
+                let found: SpeechVoice?? = await lookups.value(within: 1) { Self.voice(voice, for: language).map(described) }
+                guard !Task.isCancelled else { return }
+                if case .some(.none) = found { return stream.finish(throwing: SpeechFailure.noVoice(language)) }
+                let known = found.flatMap { $0 } ?? SpeechVoice(engine: .apple, id: "", name: "", language: language)
+                do {
+                    for try await piece in shared.sayEngine.sound(sentence, voice: known, speed: speed) { stream.yield(piece) }
+                    stream.finish()
+                } catch {
+                    stream.finish(throwing: error)
+                }
+            }
+            stream.onTermination = { _ in work.cancel() }
+        }
+    }
+
+    /// The synthesizer with `say` as its backup, or the other way round after the synthesizer needed it twice.
+    private func relayed(
+        _ written: @escaping @Sendable () -> AsyncThrowingStream<Data, Error>, _ said: @escaping @Sendable () -> AsyncThrowingStream<Data, Error>
+    ) -> AsyncThrowingStream<Data, Error> {
+        let sayFirst = lock.withLock { route.startsWithBackup(at: ProcessInfo.processInfo.systemUptime) }
+        let first = sayFirst ? said : written
+        return SpeechRelay.sound(first(), patience: Self.patience, backup: sayFirst ? written : said) { [self] usedBackup in
+            heard(bySay: usedBackup != sayFirst)
+        }
+    }
+
+    /// Which way a sentence came. A change of way is logged, without a word of the sentence.
+    private func heard(bySay: Bool) {
+        let changed = lock.withLock {
+            route.heard(backup: bySay, at: ProcessInfo.processInfo.systemUptime)
+            defer { self.bySay = bySay }
+            return self.bySay != bySay
+        }
+        if changed { NSLog("%@", bySay ? "Apple voice: read by say" : "Apple voice: read by the synthesizer again") }
     }
 }
 
 /// One sentence on its way out of Apple's synthesizer. Its calls come on threads of its own.
 private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    /// The synthesizer is made, asked and stopped here. When macOS does not answer, this queue waits, and not the app.
-    static let queue = DispatchQueue(label: "hover.speech.apple", qos: .userInitiated)
+    /// The synthesizer is made, asked and stopped here. When macOS does not answer, this queue waits: not the app, and not the next sentence.
+    let queue = MayHang.queue()
+    static let calls = MayHang()
     private var synthesizer: AVSpeechSynthesizer?
     private let stream: AsyncThrowingStream<Data, Error>.Continuation
     private let lock = NSLock()
@@ -111,7 +172,7 @@ private final class Synthesis: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     func stop() {
         lock.withLock { over = true }
         // Not from one of the synthesizer's own calls, which this can be. It is let go here too.
-        Self.queue.async { [self] in
+        queue.async { [self] in
             if synthesizer?.isSpeaking == true { synthesizer?.stopSpeaking(at: .immediate) }
             synthesizer = nil
         }

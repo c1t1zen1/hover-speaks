@@ -104,26 +104,36 @@ func localVoiceChecks() {
 
     var install = LocalInstall(models: models)
     install.eSpeak = .init(library: URL(fileURLWithPath: "/e/lib.dylib"), data: URL(fileURLWithPath: "/e/data"))
-    func configuration(_ model: LocalModel, cores: Int = 12) -> NSDictionary {
-        LocalRequest.configuration(model: model, install: install, port: 5005, cores: cores, appleSilicon: true) as NSDictionary
+    func configuration(_ model: LocalModel, cores: Int = 12, fast: Int = 12) -> NSDictionary {
+        LocalRequest.configuration(model: model, install: install, port: 5005, cores: cores, fastCores: fast, appleSilicon: true) as NSDictionary
     }
-    func expected(_ entry: [String: Any], threads: Int = 8) -> NSDictionary {
+    func expected(_ entry: [String: Any], on backend: String, threads: Int = 8) -> NSDictionary {
         let fixed: [String: Any] = ["id": "voice", "task": "tts", "mode": "offline"]
         return [
-            "host": "127.0.0.1", "port": 5005, "backend": "metal", "threads": threads, "models": [fixed.merging(entry) { $1 }],
+            "host": "127.0.0.1", "port": 5005, "backend": backend, "threads": threads, "models": [fixed.merging(entry) { $1 }],
         ] as NSDictionary
     }
-    check(configuration(.phonon) == expected(["family": "gradium_phonon", "path": "/m/phonon"]), "Phonon loads from its folder")
+    check(configuration(.phonon) == expected(["family": "gradium_phonon", "path": "/m/phonon"], on: "cpu"), "Phonon loads from its folder")
     check(
-        configuration(.ming, cores: 1) == expected(["family": "ming3_tts", "path": "/m/ming3/ming-3.0-tts-0.5b-q8_0.gguf"], threads: 2),
+        configuration(.ming, cores: 1) == expected(["family": "ming3_tts", "path": "/m/ming3/ming-3.0-tts-0.5b-q8_0.gguf"], on: "metal", threads: 2),
         "Ming loads from its file")
     check(
         configuration(.kokoro)
-            == expected([
-                "family": "kokoro_tts", "path": "/m/kokoro/kokoro-82m-bf16.gguf",
-                "session_options": ["espeak_library_path": "/e/lib.dylib", "espeak_data_path": "/e/data"],
-            ]), "Kokoro is told where eSpeak is")
-    check(LocalRequest.backend("auto", appleSilicon: false) == "cpu" && LocalRequest.backend("vulkan", appleSilicon: true) == "vulkan", "backend")
+            == expected(
+                [
+                    "family": "kokoro_tts", "path": "/m/kokoro/kokoro-82m-bf16.gguf",
+                    "session_options": ["espeak_library_path": "/e/lib.dylib", "espeak_data_path": "/e/data"],
+                ], on: "cpu"), "Kokoro is told where eSpeak is")
+    install.backend = "metal"
+    check(configuration(.kokoro)["backend"] as? String == "metal", "the engine chosen in MashMouth is followed")
+    install.backend = "auto"
+    check(
+        LocalRequest.backend("auto", model: .ming, appleSilicon: false) == "cpu"
+            && LocalRequest.backend("vulkan", model: .kokoro, appleSilicon: true) == "vulkan", "backend")
+    check(
+        configuration(.kokoro, cores: 8, fast: 4)["threads"] as? Int == 4 && configuration(.ming, cores: 8, fast: 4)["threads"] as? Int == 8,
+        "on the processor, no thread waits for a slow core")
+    check((1...ProcessInfo.processInfo.activeProcessorCount).contains(LocalServer.fastCores), "fast cores: \(LocalServer.fastCores)")
     check(
         LocalRequest.arguments(configuration: URL(fileURLWithPath: "/t/c.json")) == ["--config", "/t/c.json", "--no-ui", "--idle-unload-ms", "600000"],
         "the server has no web page, and unloads when idle")

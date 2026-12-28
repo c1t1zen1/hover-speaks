@@ -49,6 +49,8 @@ public enum HServer: String, Sendable, CaseIterable {
     /// Asks Europe about this key and remembers its answer, unless the key was replaced meanwhile. True when the server changed.
     @discardableResult
     public static func choose(key: String) async -> Bool {
+        let server = ModelServer.current
+        guard !server.isOwn || server.fallbackToH else { return false }
         let before = current
         let found = await probe(key: key) { try await URLSession.shared.data(for: $0) }
         guard Credentials.holoKey() == key else { return false }

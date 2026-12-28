@@ -4,7 +4,15 @@ public struct LineResult: CustomStringConvertible, Sendable {
     public let line: String
     public let ok: Bool
     public let note: String?
-    public var description: String { (ok ? "✓ " : "✗ ") + line + (note.map { " → " + $0 } ?? "") }
+    public var description: String { (ok ? "✓ " : "✗ ") + Self.whole(line) + (note.map { " → " + $0 } ?? "") }
+
+    /// A click that went to the middle of a control has decimals. Holo reads whole numbers, as it writes them.
+    static func whole(_ line: String) -> String {
+        guard let end = line.range(of: #"^(double|right)?click \d+(\.\d+)?,\d+(\.\d+)?"#, options: .regularExpression)?.upperBound else { return line }
+        let words = line[..<end].split(separator: " "), place = words[1].split(separator: ",").compactMap { Double($0) }
+        guard place.count == 2, place.allSatisfy({ (0...1000).contains($0) }) else { return line }
+        return words[0] + " " + place.map { String(Int($0.rounded())) }.joined(separator: ",") + line[end...]
+    }
 }
 
 public struct BatchResult: Sendable {
@@ -567,6 +575,11 @@ public enum InkEvent: Sendable {
         }
         clipboard.settleClick()
         switch command {
+        case .type, .typeReplacing, .typeAppending, .press:
+            if let why = Self.outOfReach(NSWorkspace.shared.frontmostApplication) { throw InputError(why) }
+        default: break
+        }
+        switch command {
         case .open(let name):
             focus = nil
             return try await AppLauncher.open(name)
@@ -602,8 +615,12 @@ public enum InkEvent: Sendable {
             }
             // The user's own tab stays as it was: the first address of a task opens a new tab.
             if !openedTab, Preferences.reuseTabs, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
-                // Unless Holo has just opened one itself.
-                openedTab = await Task.detached(priority: .userInitiated) { BrowserTabs.page(in: pid).map(BrowserTabs.isBlank) ?? false }.value
+                // Unless Holo has just opened one itself, or to turn the map in front.
+                openedTab =
+                    await Task.detached(priority: .userInitiated) {
+                        let page = BrowserTabs.page(in: pid)
+                        return page.map(BrowserTabs.isBlank) ?? false || MapView.replaces(page, with: address)
+                    }.value
             }
             if !openedTab { try await input.press(["cmd", "t"]); openedTab = true; try? await Task.sleep(nanoseconds: 120_000_000) }
             let browser = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -655,7 +672,10 @@ public enum InkEvent: Sendable {
                 y: min(max(p.y + dy * scaleY, frame.bounds.minY), frame.bounds.maxY - 1))
             await input.move(to: target, speed: speed); return nil
         case .drag(let x1, let y1, let x2, let y2):
-            try await input.drag(from: frame.point(x1, y1), to: frame.point(x2, y2)); focus = (x2, y2); return nil
+            let from = frame.point(x1, y1), to = frame.point(x2, y2)
+            // Both ends before the button goes down: a drop there would land on something Holo never saw.
+            if let why = Self.dragRefusal(from: from, to: to, unseen: { self.unseen(at: $0) }) { throw InputError(why) }
+            try await input.drag(from: from, to: to); focus = (x2, y2); return nil
         case .scroll(let x, let y, let direction, let n):
             await input.scroll(at: frame.point(x, y), direction: direction, notches: n); focus = (x, y); return nil
         case .scrollBy(let dy, let dx):
@@ -772,6 +792,22 @@ public enum InkEvent: Sendable {
         }
     }
 
+    /// Why a drag cannot be done: `unseen` says it of a point.
+    static func dragRefusal(from: CGPoint, to: CGPoint, unseen: (CGPoint) -> String?) -> String? {
+        if let why = unseen(from) { return "Not dragged, because of where it starts. " + why }
+        return unseen(to).map { "Not dragged, because of where it ends. " + $0 }
+    }
+
+    /// Why Hover can do nothing in an app: on Windows, what runs as administrator takes neither its clicks nor its keys, and says nothing.
+    private static func outOfReach(_ app: NSRunningApplication?) -> String? {
+        #if os(Windows)
+            guard let app, app.outranksHover else { return nil }
+            return "\(app.localizedName ?? "This app") runs as administrator, so Windows does not let you act in it. Tell the user to do this part."
+        #else
+            return nil
+        #endif
+    }
+
     private func refuseOwnWindow(at p: CGPoint) throws {
         if let why = unseen(at: p) { throw InputError(why) }
     }
@@ -795,6 +831,7 @@ public enum InkEvent: Sendable {
             // The Dock's window, or a notification's, covers the whole screen: it counts only where it shows something.
             if info[kCGWindowLayer as String] as? Int ?? 0 > 0, AXTarget.owner(at: p) != pid { continue }
             guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+            if let why = Self.outOfReach(app) { return why }
             if HiddenApps.hides(app.bundleIdentifier) {
                 return
                     "That point is covered by \(app.localizedName ?? "an app") that the user keeps hidden from you. Choose another point, or open the app you need."

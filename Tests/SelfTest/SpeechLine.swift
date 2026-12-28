@@ -53,6 +53,31 @@ func speechLineChecks() {
         check(told(line.played(a) + line.complete(a) + line.sounds(b) + line.failed(a), &names).isEmpty, "the calls of the old one do not touch it")
         check(told(line.stop(), &names) == ["forget D"] && !line.speaking, "stopped before its first sound: the microphone was open all along")
     }
+    // The next request, typed while the last result is on its way or being said: it is still told.
+    do {
+        var line = SpeechLine(), names: [Int: String] = [:]
+        _ = told(line.add(["Done"], language: "en", kind: .done), &names)
+        let done = id("Done", names)
+        check(told(line.handOver(), &names).isEmpty && line.busy, "“Done” is on its way, and stays")
+        check(told(line.add(["Clicking"], language: "en", kind: .step), &names).isEmpty, "the new task's steps wait for it")
+        check(told(line.sounds(done), &names) == ["close", "play Done"] && told(line.handOver(), &names).isEmpty, "nor is it cut off once it plays")
+        check(told(line.complete(done) + line.played(done), &names) == ["open"], "then Hover is silent")
+        _ = told(line.add(["Send it?"], language: "en", kind: .question, waits: true), &names)
+        check(told(line.handOver(), &names) == ["forget Send it?"] && !line.busy, "a question of the last task is not asked any more")
+        _ = told(line.add(["Which one?"], language: "en", kind: .answer, waits: true), &names)
+        let asks = id("Which one?", names)
+        _ = told(line.sounds(asks), &names)
+        check(told(line.handOver(), &names) == ["forget Which one?", "silence", "open"], "not even when it is being asked")
+        _ = told(line.add(["One", "Two"], language: "en", kind: .answer) + line.expects(more: true), &names)
+        check(told(line.handOver(), &names).isEmpty && line.lines.map(\.text) == ["One", "Two"], "an answer is read to its end")
+        let one = id("One", names)
+        _ = told(line.sounds(one) + line.complete(one), &names)
+        let two = id("Two", names)
+        _ = told(line.complete(two) + line.played(one), &names)
+        check(told(line.played(two), &names) == ["open"], "and no more of it is waited for")
+        _ = told(line.add(["Scrolling"], language: "en", kind: .step), &names)
+        check(told(line.handOver(), &names) == ["forget Scrolling"] && !line.busy, "a step of the last task is old news")
+    }
     // A voice without a sound: the other one says the same sentence, once, and keeps the reply.
     do {
         var line = SpeechLine(), names: [Int: String] = [:]
@@ -144,7 +169,7 @@ func voiceReadinessChecks() {
         v.limit(engine, language: language, last: last, midway: midway, at: now)
     }
     var voice = VoiceReadiness(chosen: .apple)
-    check(!voice.wantsLocal && ask(voice, .apple) == 4, "Apple's voices need nothing loaded")
+    check(!voice.wantsLocal && ask(voice, .apple) == 6 && ask(voice, .apple, last: false) == 6, "Apple's voices need nothing loaded, and time for both ways")
     check(
         ask(voice, .local) == 20 && ask(voice, .local, last: false) == 4 && ask(voice, .local, midway: true) == 8,
         "a model from cold gets time, if nothing else can speak")
@@ -154,6 +179,15 @@ func voiceReadinessChecks() {
     check(ask(voice, .local) == 4 && ask(voice, .local, "fr-FR") == 20, "loaded for one language")
     check(ask(voice, .local, at: 100 + VoiceReadiness.staysLoaded + 1) == 20 && VoiceReadiness.refresh < VoiceReadiness.staysLoaded, "and let go when idle")
     check(VoiceReadiness.staysLoaded < LocalRequest.idle, "Hover never counts on a model that the server has let go")
+    // The model gives a sentence as a whole: a long one takes longer, more so while the Mac is busy. That is no reason to change voices.
+    let long = String(repeating: "word ", count: 20)
+    check(
+        voice.limit(.local, language: "en", last: false, midway: false, at: 100, text: "Done.") == 4
+            && (8...9).contains(voice.limit(.local, language: "en", last: false, midway: false, at: 100, text: long)), "a long sentence gets more time")
+    check(
+        voice.limit(.local, language: "en", last: false, midway: false, at: 100, text: long + long + long) <= 9
+            && voice.limit(.apple, language: "en", last: false, midway: false, at: 100, text: long) == 6,
+        "but the other voice still speaks before the sentence is old, and Apple's voices need none")
     voice.failed(.local)
     check(ask(voice, .local) == 20, "a server that died has to load again")
     check(!voice.choose(.apple), "Apple was the choice all along")
@@ -179,6 +213,18 @@ func voiceReadinessChecks() {
     let orders = queue.tooLate(first)
     check(queue.lines.map(\.text) == ["Send it?"] && orders.first == .forget(first), "an answer that is too late makes room for the question: \(orders)")
     check(queue.tooLate(first).isEmpty, "once")
+    // "Done" of the last request comes too late: the answer to the next one, behind it, is still said.
+    var next = SpeechLine()
+    _ = next.add(["Done"], language: "en", kind: .done)
+    let done = next.lines[0].id
+    check(next.isCurrent(done), "about the request under way")
+    _ = next.handOver()
+    _ = next.add(["You have", "two meetings"], language: "en", kind: .answer)
+    check(!next.isCurrent(done) && next.isCurrent(next.lines[1].id), "about the one before, and about this one")
+    _ = next.tooLate(done)
+    check(next.lines.map(\.text) == ["You have", "two meetings"], "the next answer stays: \(next.lines.map(\.text))")
+    _ = next.tooLate(next.lines[0].id)
+    check(!next.busy, "an answer that is too late goes as a whole")
     _ = queue.failed(queue.lines[0].id)
     check(queue.lines.first?.waits == true, "the other voice knows that it waits")
     check(!queue.tooLate(queue.lines[0].id).isEmpty && !queue.busy, "a question that no voice could ask leaves the queue empty")

@@ -16,6 +16,9 @@ struct LocalModel: Sendable, Equatable {
     let language: String?
     let supportsSpeed: Bool
     let needsESpeak: Bool
+    /// Small enough for the processor, which gives the first sound in well under a second whatever else the Mac does. The graphics chip is
+    /// faster while it is free, and takes ten to twenty times as long while another app keeps it busy.
+    let small: Bool
     let voices: [LocalVoice]
 
     /// In the order Hover prefers them.
@@ -25,7 +28,7 @@ struct LocalModel: Sendable, Equatable {
         id: "phonon-31m", name: "Phonon 31M", family: "gradium_phonon", folder: "phonon",
         files: ["phonon-31m-en-q8_0.gguf", "default-voice.safetensors"] + phononVoices.map(\.file),
         seed: 7, language: nil, supportsSpeed: false, needsESpeak: false,
-        voices: phononVoices.map { LocalVoice(id: $0.id, name: $0.name, language: $0.language, select: .embedding($0.file)) })
+        small: true, voices: phononVoices.map { LocalVoice(id: $0.id, name: $0.name, language: $0.language, select: .embedding($0.file)) })
 
     private static let phononVoices: [(id: String, name: String, language: String, file: String)] = [
         ("hugh", "Hugh", "en-GB", "YyKcxPG7iIgS3jsK.safetensors"),
@@ -46,7 +49,7 @@ struct LocalModel: Sendable, Equatable {
 
     static let kokoro = LocalModel(
         id: "kokoro-82m", name: "Kokoro 82M", family: "kokoro_tts", folder: "kokoro", files: ["kokoro-82m-bf16.gguf"],
-        seed: 7, language: nil, supportsSpeed: true, needsESpeak: true, voices: kokoroVoices)
+        seed: 7, language: nil, supportsSpeed: true, needsESpeak: true, small: true, voices: kokoroVoices)
 
     /// A voice's first letter is its accent: that gives the language the engine is told.
     private static let kokoroVoices: [LocalVoice] = [
@@ -67,7 +70,7 @@ struct LocalModel: Sendable, Equatable {
     /// All four are English, so Hover offers Ming for English only, as MashMouth does.
     static let ming = LocalModel(
         id: "ming-3-tts", name: "Ming 3.0 TTS", family: "ming3_tts", folder: "ming3", files: ["ming-3.0-tts-0.5b-q8_0.gguf"],
-        seed: 1895, language: "en", supportsSpeed: false, needsESpeak: false,
+        seed: 1895, language: "en", supportsSpeed: false, needsESpeak: false, small: false,
         voices: [
             LocalVoice(id: "uk_george", name: "George", language: "en-GB", select: .template("UK_George")),
             LocalVoice(id: "uk_charlotte", name: "Charlotte", language: "en-GB", select: .template("UK_Charlotte")),

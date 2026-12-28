@@ -38,9 +38,11 @@ public final class ScribeSession: NSObject, CloudSpeechSession, @unchecked Senda
 
     init(auth: Auth) {
         super.init()
+        let request = Self.request(auth: auth)
+        guard LocalOnly.allows(request.url) else { fail(); return }
         let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         self.session = session
-        let task = session.webSocketTask(with: Self.request(auth: auth))
+        let task = session.webSocketTask(with: request)
         self.task = task
         task.resume()
         receive()

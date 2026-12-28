@@ -5,11 +5,13 @@ enum LocalRequest {
     /// The server is told to free the model after this long, and Hover ends it then too.
     static let idle: TimeInterval = 600
 
-    static func backend(_ chosen: String, appleSilicon: Bool) -> String {
-        chosen == "auto" || chosen.isEmpty ? (appleSilicon ? "metal" : "cpu") : chosen
+    /// What runs the model: the choice made in MashMouth, else the processor for a small model and the graphics chip for a large one.
+    static func backend(_ chosen: String, model: LocalModel, appleSilicon: Bool) -> String {
+        chosen == "auto" || chosen.isEmpty ? (appleSilicon && !model.small ? "metal" : "cpu") : chosen
     }
 
-    static func configuration(model: LocalModel, install: LocalInstall, port: Int, cores: Int, appleSilicon: Bool) -> [String: Any] {
+    /// `fastCores`: those of `cores` that are not the slow, saving ones. On the processor every thread waits for the slowest.
+    static func configuration(model: LocalModel, install: LocalInstall, port: Int, cores: Int, fastCores: Int, appleSilicon: Bool) -> [String: Any] {
         let folder = install.models.appendingPathComponent(model.folder, isDirectory: true)
         // Some models load from their folder because a default voice sits beside the weights.
         let path = model.files.count > 1 ? folder.path : folder.appendingPathComponent(model.files[0]).path
@@ -17,9 +19,10 @@ enum LocalRequest {
         if model.needsESpeak, let found = install.eSpeak {
             entry["session_options"] = ["espeak_library_path": found.library.path, "espeak_data_path": found.data.path]
         }
+        let backend = backend(install.backend, model: model, appleSilicon: appleSilicon)
         return [
-            "host": "127.0.0.1", "port": port, "backend": backend(install.backend, appleSilicon: appleSilicon),
-            "threads": min(8, max(2, cores)), "models": [entry],
+            "host": "127.0.0.1", "port": port, "backend": backend,
+            "threads": min(8, max(2, backend == "cpu" ? fastCores : cores)), "models": [entry],
         ]
     }
 

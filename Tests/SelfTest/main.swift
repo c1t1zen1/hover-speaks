@@ -7,11 +7,34 @@ import Foundation
 // Self-tests for the Holo path (no network, no input events). Run: scripts/test.sh
 
 ToolSandbox.serveIfAsked()
+#if os(Windows)
+    if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hear" { exit(await hear(URL(fileURLWithPath: CommandLine.arguments[2]))) }
+    if CommandLine.arguments.dropFirst() == ["--look"] { exit(lookAround()) }
+    if CommandLine.arguments.dropFirst() == ["--weigh"] { exit(await weigh()) }
+    if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--update" {
+        exit(update(URL(fileURLWithPath: CommandLine.arguments[2]), over: CommandLine.arguments[3]))
+    }
+#endif
 
 var failures = 0, checks = 0
 func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
     checks += 1
     if !ok { failures += 1; print("✗ \(what)  (\((file as NSString).lastPathComponent):\(line))") }
+}
+
+#if os(Windows)
+    let onWindows = true
+#else
+    let onWindows = false
+#endif
+
+/// The apps that these sentences name, or ones that every PC has.
+func withAppsHere(_ text: String) -> String {
+    #if os(Windows)
+        return text.replacingOccurrences(of: "Safari", with: "Notepad").replacingOccurrences(of: "Notes", with: "Paint")
+    #else
+        return text
+    #endif
 }
 
 /// Commands and events are dropped, even without a stand-in of the test's own.
@@ -50,6 +73,7 @@ taskCostChecks()
 await serverChecks()
 await serverRulesChecks()
 await ownServerChecks()
+await localOnlyChecks()
 await signInChecks()
 await voiceConnectionChecks()
 await voiceDownloadChecks()
@@ -80,6 +104,7 @@ backgroundTurnChecks()
 await languagePolicyChecks()
 languageChecks()
 await spokenAnswerChecks()
+screenshotSizeChecks()
 await reasoningChecks()
 await contentSafetyChecks()
 await retryChecks()
@@ -106,22 +131,39 @@ await humanCheckTasks()
 await interjectionChecks()
 touchChecks()
 orbPlaceChecks()
+orbStageChecks()
+orbMouthChecks()
 await pointerPathChecks()
 await touchPauseChecks()
 await riskJudgeChecks()
 await guardrailChecks()
+await answerByVoiceChecks()
 await voiceGateChecks()
+headsetHoldChecks()
 sentenceFeedChecks()
 spokenTextChecks()
 speechLineChecks()
 voiceReadinessChecks()
 echoGuardChecks()
 speechSoundChecks()
+await speechRelayChecks()
+sayVoiceChecks()
+await sayEngineChecks()
+await mayHangChecks()
 await mouthChecks()
+await speechLipsChecks()
 voiceChoiceChecks()
 appleSoundChecks()
+await appleBackupChecks()
 await aloudChecks()
 await clickGuardChecks()
+controlChoiceChecks()
+claimChecks()
+closeLookChecks()
+await unmadeClickChecks()
+dragEndChecks()
+clickScaleChecks()
+clickScaleToolChecks()
 await orderChecks()
 await sendRuleChecks()
 await consentChecks()
@@ -142,7 +184,10 @@ await finalActionChecks()
 await caretOrDigitChecks()
 await playButtonChecks()
 voiceListChecks()
+mapViewsChecks()
 await domainIndependentChecks()
+windowsReleaseChecks()
+privateWindowChecks()
 
 print(failures == 0 ? "✓ \(checks) checks passed" : "✗ \(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

@@ -23,6 +23,12 @@ In this guide “Hover” means Hover Speaks. It requires an Apple Silicon Mac r
 Return to **Hover → Settings…** with **⌘,** to review permissions, keys and shortcuts.
 **Advanced**, in the same window, has every option and command of the Hover menu.
 From any app, click Hover’s icon at the right of the menu bar to open the **Vault** or **Settings**, type or talk.
+
+**Screenshot Size**, in the Hover menu and in **Advanced**, sets how large the pictures of your screen are. **1920 pixels** is
+the most accurate size measured so far. **1440** and **1120** send less, which can make each step faster, but at 1120 Holo
+missed more small text and small buttons. **2560** and **Native** also send the extra pixels of a Retina screen: slower, and
+not measured yet. A new size counts from your next request; a task under way is stopped.
+
 If the orb asks you to sign in, click it to open **Vault**.
 
 ### Managing your H connection
@@ -99,14 +105,16 @@ screen.
 The orb says one thing at a time: nothing when Hover is off, “Listening”, “Working”, “Paused” while you use
 the trackpad, the mouse or the keys, or “Waiting for you” when Hover has asked something; the question stays until you
 answer. With the microphone off, the text field opens again once the question is written: type your answer and press Return. If you have typed or clicked in another app since your request,
-the field leaves the keyboard there: click it or press ⌃⌘H to answer. **Hover → Show Live Captions** shows each word heard and each step instead.
+the field leaves the keyboard there: click it or press ⌃⌘H to answer. After a typed request, that field is under the question
+itself. **Hover → Show Live Captions** shows each word heard and each step instead.
 
 Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar icon. Correct a running task by saying “No, the other window”
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
 carries on. Moving the pointer, scrolling, clicking or typing pauses it (below). Check the result before retrying an edit.
 
-Before it sends, deletes, buys, publishes or shares something, Hover asks and waits: say “yes” or “no”, type it, or use the buttons
-under the orb; a ring marks where Hover is about to act. Other words correct the task. On your bank's site or in a password manager it asks you to do the next steps, and
+Before it sends, deletes, buys, publishes or shares something, Hover asks and waits: say “Hover, yes” or “no”, type it, or use the buttons
+under the orb; a ring marks where Hover is about to act. Other words correct the task. When you typed the request and the
+microphone is off, ⌃H opens it for your answer and the task waits; ⌃H again closes it, and neither press is a yes. On your bank's site or in a password manager it asks you to do the next steps, and
 goes on once you have left. See [what Hover asks before it acts](guardrails.md).
 
 Hover remembers the conversation while it listens, and for five minutes after a reply. Say “Forget everything”, or choose
@@ -214,8 +222,12 @@ has no name, for instance, and each button can be pressed once.
 also shows an answer next to the orb: it drops from it, and folds back into it once there was time to read. This works in the
 background too.
 
-A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
+A long answer shows its last lines. Titles, lists, tables, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
+After a typed request, a small bead sits in the answer. Its edge swells under the pointer, and a click lets a text field fall from it;
+⌃⌘H does the same. What you
+send goes up into the orb with the answer before it, and the next answer comes down alone. The field comes back under it, unless
+you went on to another app or Hover had to click or type meanwhile; type nothing and it folds away with the answer. Esc closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.
 Click the orb to revisit an answer after it fades: the last request is on top, and the two answers before it are
 one click away. Hover keeps them in memory only, until it quits. Turn on **Reduce Motion** in macOS to disable
@@ -223,7 +235,7 @@ the typing effect and the animations. Progress, errors and confirmation prompts 
 
 A request made within five minutes of the last reply continues the conversation, typed or spoken:
 ask “When is my next meeting with Camille?”, then say “Move it to Friday”.
-Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked.
+Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked or typing under its answer.
 
 Opening a second copy brings the running app to the front.
 
@@ -257,7 +269,8 @@ screenshots”. It sees every file, also those off the screen.
 During a desktop task Hover checks the native macOS Accessibility control under a proposed
 click when one is available. The first lookup overlaps local text recognition. After the pointer
 moves and any confirmation finishes, the same control must still be there. A correction can target a unique nearby
-control with the requested label in the same window. Hover checks the corrected
+control with the requested label in the same window, or the one right next to the point when others with that label are
+much further away. Hover checks the corrected
 coordinates, including the risk assessment and final identity check. Custom canvases and other
 areas without supported controls keep the visual path. A reference such as “this button” or
 “cette case” can include the label under the pointer from the current app. Launch with
@@ -296,7 +309,7 @@ when a corner shows again. The same goes for a window that is minimized or on an
 **Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
 key: about a second per look. It points at the things that matter and writes a few lines of code once, then
 your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
-([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+([`makesTools`](../README.md#configuration), off by default), since that code runs in the same sandbox as the tools Holo makes.
 
 It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
 

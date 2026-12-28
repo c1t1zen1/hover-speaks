@@ -15,6 +15,8 @@ enum H {
     /// The orb and everything that comes out of it.
     static let body = hex(0x131312)
     static let steel = hex(0x8A8A8A)
+    /// Steel, light enough to be read on glass over a white page.
+    static let mist = hex(0xB8B8B8)
     static let limestone = hex(0xE6E5E2)
     static let paper = NSColor.white
     /// Accent strokes, dots and progress on Ink.
@@ -31,6 +33,8 @@ enum H {
         /// The microphone while it hears the user.
         static let spark = hex(0x7C3AED)
         static let size: CGFloat = 25, outline: CGFloat = 1.4
+        /// The image of the arrow of glass, with the room around it.
+        static let glass: CGFloat = 40
     }
 
     /// cubic-bezier(.23, 1, .32, 1): the house ease for every transition.
@@ -41,7 +45,11 @@ enum H {
             let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         else { return }
         for url in files where url.pathExtension == "ttf" {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            #if os(Windows)
+                registerFont(url)
+            #else
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            #endif
         }
     }
 
@@ -54,13 +62,17 @@ enum H {
         variable("Fira Code", size, weight) ?? .monospacedDigitSystemFont(ofSize: size, weight: .regular)
     }
     private static func variable(_ family: String, _ size: CGFloat, _ weight: CGFloat) -> NSFont? {
-        let wght = 0x77676874  // 'wght'
-        let desc = NSFontDescriptor(fontAttributes: [
-            .family: family,
-            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight],
-        ])
-        guard let font = NSFont(descriptor: desc, size: size), font.familyName == family else { return nil }
-        return font
+        #if os(Windows)
+            return NSFont(family: family, size: size, weight: weight)
+        #else
+            let wght = 0x77676874  // 'wght'
+            let desc = NSFontDescriptor(fontAttributes: [
+                .family: family,
+                NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight],
+            ])
+            guard let font = NSFont(descriptor: desc, size: size), font.familyName == family else { return nil }
+            return font
+        #endif
     }
 }
 

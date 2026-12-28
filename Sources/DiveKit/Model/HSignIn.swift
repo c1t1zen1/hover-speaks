@@ -29,6 +29,7 @@ import Foundation
     typealias Transport = (URLRequest) async throws -> (Data, Int)
 
     public static func connect(onReturn: @escaping () -> Void) async throws {
+        try LocalOnly.require(portal)
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         try await run(

@@ -9,6 +9,10 @@ final class TestVoice: SpeechEngine, @unchecked Sendable {
     private var asked: [String] = []
     private var cancelled: [String] = []
     private var made: [String] = [], stops = 0
+    /// It gives no sound before all of what it was asked is made, as the models on this Mac.
+    var inParts = false
+
+    func parts(of sentence: String, language: String, voice: String?) -> [String] { inParts ? SentenceFeed.opening(sentence) : [sentence] }
 
     func answer(_ sentence: String, _ answer: Answer) { lock.withLock { script[sentence] = answer } }
     var sentences: [String] { lock.withLock { asked } }
@@ -129,10 +133,29 @@ final class TestSpeaker: SpeechOutput, @unchecked Sendable {
         let quiet = t.mouth.quietSince
         check(quiet.isFinite && t.mouth.echo.voice("two three", from: quiet - 0.3, until: quiet + 0.1) == .hover, "and its own words are known")
     }
+    // A long first sentence begins with its first clause; the next one is made whole while that plays.
+    do {
+        let first = "The page lists four plans, and the second one is the cheapest for a small team.", head = "The page lists four plans,"
+        let second = "The third one costs more, but it comes with support on weekdays and at night."
+        let t = SilentMouth(.local, patience: 2)
+        t.local.inParts = true
+        t.local.answer("and the second one is the cheapest for a small team.", .slow(0.4))
+        var changes: [Bool] = []
+        t.mouth.onSpeaking = { changes.append($0) }
+        let start = Date()
+        t.mouth.say([first, second], language: "en-US", as: .answer)
+        let began = await t.sound(), after = Date().timeIntervalSince(start)
+        check(began && after < 0.3, "it is heard before the rest is made: \(after) s")
+        let over = await t.silence()
+        check(
+            over && t.local.sentences == [head, "and the second one is the cheapest for a small team.", second] && changes == [true, false],
+            "in order, without giving the microphone back: \(t.local.sentences) \(changes)")
+        check(t.mouth.echo.voice("plans and the second one", from: t.mouth.quietSince - 0.2, until: t.mouth.quietSince) == .hover, "its words are known as one")
+    }
     for (answer, name) in [(TestVoice.Answer.silence, "silence"), (.error, "an error"), (.nothing, "nothing at all")] {
         let t = SilentMouth()
         var log: [String] = []
-        t.mouth.onLog = { event, _ in log.append(event) }
+        t.mouth.onLog = { event, _ in if event != "speechReady" { log.append(event) } }
         t.apple.answer("One.", answer)
         t.mouth.say(["One.", "Two.", "Three."], language: "en-US", as: .answer)
         let over = await t.silence()

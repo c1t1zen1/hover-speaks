@@ -123,7 +123,7 @@ import Foundation
     check(Agent.intentKey("turn on dark mode") != Agent.intentKey("turn on light mode"), "different requests differ")
 
     do {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hover-selftest-\(getpid())")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hover-selftest-\(ProcessInfo.processInfo.processIdentifier)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(".env.holo")
         try? "# comment\nexport HOLO_API_KEY=\"hk-test\"\n".write(to: file, atomically: true, encoding: .utf8)

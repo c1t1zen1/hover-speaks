@@ -23,6 +23,15 @@ public enum RegionCopy {
 
     /// The rectangle (global points) at the display's full pixel resolution, without Hover's windows, what is hidden from Holo or the pointer.
     public static func capture(_ rect: CGRect, display id: CGDirectDisplayID) async throws -> CGImage {
+        for _ in 0..<3 {
+            let (image, cover) = try await shoot(rect, display: id)
+            // A browser can reach a hidden page while the picture is taken, and a hidden app can open a window.
+            if cover.protects(HiddenWindows.look()), !HiddenApps.onScreen(HiddenApps.running().subtracting(cover.apps)) { return image }
+        }
+        throw ScreenError.capture("a hidden window keeps changing")
+    }
+
+    private static func shoot(_ rect: CGRect, display id: CGDirectDisplayID) async throws -> (CGImage, ScreenCover) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw ScreenError.noDisplay }
         let bounds = CGDisplayBounds(id)
@@ -35,9 +44,8 @@ public enum RegionCopy {
         config.height = Int(local.height * scale)
         config.showsCursor = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        return try await SCScreenshotManager.captureImage(
-            contentFilter: ScreenCover(display, of: content, hiding: HiddenWindows.look()).filter,
-            configuration: config)
+        let cover = ScreenCover(display, of: content, hiding: HiddenWindows.look())
+        return (try await SCScreenshotManager.captureImage(contentFilter: cover.filter, configuration: config), cover)
     }
 
     /// On the clipboard as PNG (and TIFF, for apps that only read that): cmd+v pastes the picture.

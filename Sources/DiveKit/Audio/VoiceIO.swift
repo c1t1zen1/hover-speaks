@@ -48,6 +48,8 @@ public final class VoiceIO: @unchecked Sendable {
     /// Opening, closing and checking the devices happen here, one at a time.
     private let control = DispatchQueue(label: "hover.voiceio", qos: .userInitiated)
     private var health = CaptureHealth(now: 0)
+    /// Held from before the first engine until Hover stops listening: also while the microphone is opened again.
+    private let headset = HeadsetHold()
     private var openedMicrophone = ""
     private var watch: DispatchSourceTimer?
     private var observer: NSObjectProtocol?
@@ -94,7 +96,10 @@ public final class VoiceIO: @unchecked Sendable {
         guard await Self.requestAccess() else { throw VoiceError.microphoneDenied }
         try control.sync {
             lock.withLock { health = CaptureHealth(now: Self.now()) }
-            try open()
+            do { try open() } catch {
+                headset.letGo()
+                throw error
+            }
             running = true
             Self.inUse = true
             let timer = DispatchSource.makeTimerSource(queue: control)
@@ -123,6 +128,7 @@ public final class VoiceIO: @unchecked Sendable {
 
     /// A fresh engine on the current devices: one that lost its device does not reliably start again.
     private func open() throws {
+        headset.hold()
         engine = AVAudioEngine()
         player = AVAudioPlayerNode()
         openedMicrophone = Self.microphoneID
@@ -175,6 +181,7 @@ public final class VoiceIO: @unchecked Sendable {
             engine.stop()
             throw VoiceError.echoCancellationUnavailable
         }
+        lock.withLock { health.opened(at: Self.now()) }
         player.play()
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
             // Echo cancellation changes the configuration as it starts, and devices change in several steps: look once it settled.
@@ -196,6 +203,7 @@ public final class VoiceIO: @unchecked Sendable {
         running = false
         Self.inUse = false
         close()
+        headset.letGo()
     }
 
     private func close() {

@@ -99,8 +99,8 @@ struct BackgroundProgress {
     }
 }
 
-/// The clicks and drags already made in a task, to catch the same one again and again (a toggle flipped back and
-/// forth, an illegal move tried again), whatever its effect on screen.
+/// The clicks and drags already made in a task, to catch the same one again and again when the screen stays as it was or
+/// comes back (a toggle flipped back and forth, an illegal move tried again).
 struct PointerGuard {
     enum Verdict: Equatable {
         /// Not done: the result Holo gets for the call.
@@ -110,6 +110,10 @@ struct PointerGuard {
     }
 
     private(set) var actions: [PointerAction] = []
+    private var written: Set<String> = []  // the texts typed in this task
+    private var beforeText = 0  // how many of `actions` came before the last new text
+    /// The ones that can be a repeat or a loop.
+    private var recent: ArraySlice<PointerAction> { actions.dropFirst(beforeText) }
     private var cyclesHeld = 0  // loops of 2-4 actions held back in this task
     private var blockedRepeats = 0
     private var reclickWarned: PointerAction?  // the selectable target last held back as already clicked
@@ -119,7 +123,7 @@ struct PointerGuard {
     mutating func check(_ pointer: PointerAction, step: Int, name: String, log: (String, TaskLog.Metrics, [String: Any]) -> Void) -> Verdict? {
         // Going round in a loop of 2 to 4 actions (A, B, A, B / A, B, C, A, B, C), about to start it again:
         // held once with a note; if Holo goes round again after that, the task stops and says where.
-        if let k = Agent.cycle(pointer, actions) {
+        if let k = Agent.cycle(pointer, Array(recent)) {
             let loop = actions.suffix(k).map { "“\($0.element)”" }.joined(separator: " → ")
             if cyclesHeld >= 1 {
                 log("cycleStopped", .init(step: step, length: k), [:])
@@ -134,9 +138,9 @@ struct PointerGuard {
         }
         let bar = Seek.isBar(pointer.element)
         let again = missed.map { $0.name == pointer.name && $0.x1 == pointer.x1 && $0.y1 == pointer.y1 } == true
-        if again || Agent.trailingRepeats(of: pointer, in: actions) >= (bar ? 6 : 3) {
-            // A fourth time on the same spot (a bar gets more: clicks side by side set it precisely), or a second on a
-            // bar that did not react: not done. Twice blocked: stop and say on what.
+        if again || (bar ? Agent.trailingRepeats(of: pointer, in: recent) >= 6 : comesBack(pointer)) {
+            // A fourth time on the same spot without getting anywhere (a bar gets more: clicks side by side set it
+            // precisely), or a second on a bar that did not react: not done. Twice blocked: stop and say on what.
             blockedRepeats += 1
             log("repeatBlocked", .init(step: step), ["name": name, "element": pointer.element])
             if blockedRepeats >= 2, bar {
@@ -169,22 +173,61 @@ struct PointerGuard {
         return nil
     }
 
+    /// Made 3 times in a row already, and the screen is one that an earlier click of the row started from: the clicks do
+    /// nothing, or undo each other. “Next” shows another page each time, the first row of a list being emptied another
+    /// item, and “+” another number beside it: these go on.
+    private func comesBack(_ pointer: PointerAction) -> Bool {
+        let row = recent.suffix(Agent.trailingRepeats(of: pointer, in: recent))
+        return row.count >= 3
+            && row.contains {
+                ViewPrint.same($0.view, pointer.view) && !FrameDiff.changedBeside(Self.ends(row + [pointer]), $0.picture, pointer.picture)
+            }
+    }
+
+    /// `last`, already recorded, is at least the second click in a row on its spot, and something small changed beside it: it
+    /// did something. A first click does not say: the button may only look different under the pointer.
+    func counts(_ last: PointerAction?, from before: Data, to after: Data) -> Bool {
+        guard let last else { return false }
+        let row = actions.suffix(Agent.trailingRepeats(of: last, in: actions))
+        return row.count >= 2 && FrameDiff.changedBeside(Self.ends(row), before, after)
+    }
+
+    /// Where the pointer was before and after each of these.
+    private static func ends(_ row: ArraySlice<PointerAction>) -> [(x: Double, y: Double)] {
+        row.flatMap { [($0.x2, $0.y2), ($0.x1, $0.y1)] }
+    }
+
     /// A fact was found since: the same clicks again look for the next one (another city in the same form), they go round nothing.
     mutating func progressed() {
         actions.removeAll()
+        beforeText = 0
+        cyclesHeld = 0
+        blockedRepeats = 0
+    }
+
+    /// After a write that typed `text`. A text not typed before in this task is progress: “Add” at the same place is for the next
+    /// product searched, and clearing the search for another word is no loop. A tile clicked before it is still selected, so
+    /// `actions` stays.
+    mutating func wrote(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !text.isEmpty, written.insert(text).inserted else { return }
+        beforeText = actions.count
         cyclesHeld = 0
         blockedRepeats = 0
     }
 
     /// The actions a stop is about: the loop `pointer` starts again, or `pointer` itself.
     func loop(_ pointer: PointerAction) -> [PointerAction] {
-        Agent.cycle(pointer, actions).map { Array(actions.suffix($0)) } ?? [pointer]
+        Agent.cycle(pointer, Array(recent)).map { Array(recent.suffix($0)) } ?? [pointer]
     }
 
     /// A pointer action that ran; the last 12 are kept.
     mutating func record(_ pointer: PointerAction) {
         actions.append(pointer)
-        if actions.count > 12 { actions.removeFirst() }
+        if actions.count > 12 {
+            actions.removeFirst()
+            beforeText = max(0, beforeText - 1)
+        }
     }
 
     /// After a step that acted: `missed`, its click on a bar that did not react. Holding that click again lasts until
@@ -199,12 +242,14 @@ struct PointerGuard {
     /// `sameSpot`: the third time in a row, worth thinking before a fourth.
     func repeatNote(after last: PointerAction?) -> (note: String, sameSpot: Bool)? {
         guard let last else { return nil }
-        let before = Agent.trailingRepeats(of: last, in: actions.dropLast())
+        let before = Agent.trailingRepeats(of: last, in: recent.dropLast())
         if Seek.isBar(last.element) {
             // A second click close to the first sets a bar more precisely.
             return before < 2 ? nil : ("You clicked “\(last.element)” several times at about the same place. " + Seek.advice(last.element), true)
         }
-        if before >= 2 {
+        // Past the third, `check` let it go because the screen was a new one each time.
+        if before > 2 { return nil }
+        if before == 2 {
             return (
                 "You did the same \(last.name.replacingOccurrences(of: "_", with: " ")) on “\(last.element)” 3 times in a row. "
                     + "If it is a toggle, checkbox or switch, each click flips it: look at its state now and act once only if it is "

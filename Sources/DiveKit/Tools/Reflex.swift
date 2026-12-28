@@ -305,6 +305,8 @@ extension LocalEye.Look {
         var stop: () -> String?
         /// The words near the zone.
         var words: () async -> [String] = { [] }
+        /// A point of the screen, as the model is told of it.
+        var place: (Double, Double) -> String = { "\(Int($0)),\(Int($1))" }
         var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
         var sleep: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }
     }
@@ -484,7 +486,7 @@ extension LocalEye.Look {
 
     private func note(_ key: String, _ how: String) {
         keys[key, default: 0] += 1
-        let places = last?.things.sorted { $0.key < $1.key }.map { "\($0.key) \(Int($0.value.x)),\(Int($0.value.y))" }
+        let places = last?.things.sorted { $0.key < $1.key }.map { "\($0.key) \(world.place($0.value.x, $0.value.y))" }
         tail = tail.suffix(4) + ["\(Self.short(world.now() - began)) s: \((places ?? []).joined(separator: "; ")) → \(how)\(key)"]
     }
 

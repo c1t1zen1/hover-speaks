@@ -56,4 +56,16 @@ with one model at a time. It ends it after 10 idle minutes, when Hover quits, an
 MashMouth started. If both run, each holds its own model in memory.
 
 Hover does not run the engine, or give it eSpeak, from a place that other users of the Mac can change.
-The engine gives a whole sentence at once: Hover does not stream inside a sentence.
+The engine gives the whole of what it was asked at once. So when Hover begins to speak, a long sentence is made in two parts: its first clause,
+and the rest while that plays. The sentences after it are made while the one before plays.
+
+Phonon and Kokoro run on the processor, Ming on the graphics chip. The graphics chip is faster while it is free, but another app that keeps it
+busy (a render, a game) makes a voice wait. On an M5 Max, from the request to the first sound of a sentence of 155 characters:
+
+| Voice | Graphics chip, free | Graphics chip, busy | As Hover does it now, free | Busy |
+| --- | --- | --- | --- | --- |
+| Kokoro | 0.41 s | 7.27 s | 0.42 s | 0.44 s |
+| Phonon | 0.29 s | 4.97 s | 0.26 s | 0.33 s |
+
+A sentence too short to be cut takes a little longer than on a free graphics chip: 0.69 s against 0.16 s for 53 characters with Kokoro.
+Other Macs have not been measured. To choose yourself, set `engine.backend` in MashMouth's settings to `metal` or `cpu`: Hover follows it.

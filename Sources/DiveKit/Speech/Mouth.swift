@@ -41,6 +41,7 @@ protocol SpeechOutput: AnyObject, Sendable {
     private var watch: Task<Void, Never>?
     /// When what is in the player will have been heard.
     private var due: TimeInterval = 0
+    private var lips = SpeechLips()
     private var changedAt: TimeInterval = 0
     private var endedAt = -TimeInterval.infinity
     private var heldAt: TimeInterval?
@@ -67,15 +68,21 @@ protocol SpeechOutput: AnyObject, Sendable {
         var due: TimeInterval = 0
     }
 
-    init(voices: Voices, loudspeaker: SpeechOutput, echo: EchoGuard, patience: TimeInterval = 4, coldPatience: TimeInterval = 20) {
+    /// `applePatience` nil: half as long again as `patience`.
+    init(
+        voices: Voices, loudspeaker: SpeechOutput, echo: EchoGuard, patience: TimeInterval = 4, coldPatience: TimeInterval = 20,
+        applePatience: TimeInterval? = nil
+    ) {
         (self.voices, self.loudspeaker, self.echo) = (voices, loudspeaker, echo)
         readiness = VoiceReadiness(chosen: voices.chosen())
-        (readiness.patience, readiness.coldPatience) = (patience, coldPatience)
+        (readiness.patience, readiness.coldPatience, readiness.applePatience) = (patience, coldPatience, applePatience ?? patience * 1.5)
     }
 
     /// Hover can be heard, or was a moment ago and goes on.
     var speaking: Bool { line.speaking }
-    /// The same, or a voice is preparing its first sentence.
+    /// How far a mouth is open for what is heard now, 0…1. Nil: Hover says nothing.
+    var open: Float? { line.speaking ? lips.open(at: Self.now()) : nil }
+    /// `speaking`, or a voice is preparing its first sentence.
     var busy: Bool { line.busy }
     func saying(_ kind: SpokenText.Kind) -> Bool { line.lines.contains { $0.kind == kind } }
     /// Since when nothing is said: words that began before were not an answer to what was being said. Never, while something is.
@@ -124,6 +131,9 @@ protocol SpeechOutput: AnyObject, Sendable {
 
     func dropSteps() { carryOut(line.dropSteps()) }
 
+    /// The next request begins: how the last one ended is still told.
+    func handOver() { carryOut(line.handOver()) }
+
     // MARK: the orders of the line
 
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -146,6 +156,7 @@ protocol SpeechOutput: AnyObject, Sendable {
             case .forget(let id): takes.removeValue(forKey: id)?.work.cancel()
             case .silence:
                 due = 0
+                lips.clear()
                 output?.flush()
             case .speaking(true):
                 output = besideMicrophone ?? loudspeaker
@@ -168,18 +179,24 @@ protocol SpeechOutput: AnyObject, Sendable {
         let id = sentence.id, chosen = voices.chosen()
         let engine = other != swapped ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
         let voice = voices.voice(engine, sentence.language), speed = voices.speed(), from = voices.engine
+        // Nothing is heard yet: the sooner the first words come, the better. A later sentence is made while the one before it plays.
+        let begins = !line.speaking
         // Not on the main thread: a voice can take its time to load.
         let work = Task.detached(priority: .userInitiated) { [weak self] in
-            var sound = SpeechSound()
+            let from = from(engine)
+            let parts = begins ? from.parts(of: sentence.text, language: sentence.language, voice: voice) : [sentence.text]
             do {
-                for try await piece in from(engine).sound(sentence.text, language: sentence.language, voice: voice, speed: speed) {
-                    let ready = sound.add(piece)
-                    if !ready.isEmpty { await self?.came(ready, id) }
+                for (i, part) in parts.enumerated() {
+                    var sound = SpeechSound()
+                    for try await piece in from.sound(part, language: sentence.language, voice: voice, speed: speed) {
+                        let ready = sound.add(piece)
+                        if !ready.isEmpty { await self?.came(ready, id) }
+                    }
+                    guard !Task.isCancelled else { return }
+                    let rest = sound.end()
+                    guard sound.audible else { throw SpeechFailure.silent }
+                    await self?.came(rest, id, last: i == parts.count - 1)
                 }
-                guard !Task.isCancelled else { return }
-                let rest = sound.end()
-                guard sound.audible else { throw SpeechFailure.silent }
-                await self?.came(rest, id, last: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 await self?.failed(id, "\(error)")
@@ -194,6 +211,10 @@ protocol SpeechOutput: AnyObject, Sendable {
         takes[id]?.complete = last
         readiness.worked(take.engine, language: take.line.language, at: Self.now())
         if last { failures[take.engine] = nil }
+        if !take.complete, take.waiting.isEmpty, take.inPlayer == 0 {
+            // How long after the event Hover could be heard, and in which voice.
+            onLog?("speechReady", ["engine": take.engine.rawValue, "ms": Int((Self.now() - take.line.since) * 1000), "length": take.line.text.count])
+        }
         if take.playing { send(piece, id) } else { takes[id]?.waiting.append(piece) }
         carryOut(last ? line.complete(id) : line.sounds(id))
     }
@@ -205,12 +226,14 @@ protocol SpeechOutput: AnyObject, Sendable {
             failures[take.engine] = ((failures[take.engine]?.count ?? 0) + 1, Self.now())
             readiness.failed(take.engine)
         }
-        onLog?("speechFellBack", ["engine": take.engine.rawValue, "error": why])
+        onLog?("speechFellBack", ["engine": take.engine.rawValue, "error": why, "length": take.line.text.count, "loading": loading])
         carryOut(line.failed(id))
     }
 
     private func send(_ piece: Data, _ id: Int) {
-        due = max(due, Self.now()) + SpeechSound.seconds(piece)
+        let start = max(due, Self.now())
+        due = start + SpeechSound.seconds(piece)
+        lips.play(piece, at: start)
         takes[id]?.due = due
         takes[id]?.inPlayer += 1
         output?.play(piece) { [weak self] ok in
@@ -224,6 +247,7 @@ protocol SpeechOutput: AnyObject, Sendable {
             onLog?("speechOutputFailed", [:])
             return stop()
         }
+        lips.heard(at: Self.now())
         takes[id]?.inPlayer = take.inPlayer - 1
         if take.complete, take.inPlayer <= 1 { over(id) }
     }
@@ -252,13 +276,15 @@ protocol SpeechOutput: AnyObject, Sendable {
         for (id, take) in takes.sorted(by: { $0.key < $1.key }) where takes[id] != nil {
             if !take.complete, take.inPlayer == 0 {
                 let cold = readiness.isCold(take.engine, language: take.line.language, at: now)
-                let limit = readiness.limit(take.engine, language: take.line.language, last: take.isLast, midway: line.speaking, at: now)
+                let limit = readiness.limit(
+                    take.engine, language: take.line.language, last: take.isLast, midway: line.speaking, at: now, text: take.line.text)
                 let isLate = !line.speaking && !VoiceReadiness.isWorthSaying(take.line, at: now)
                 if isLate || now - take.newsAt > limit && take.isLast && cold {
                     // The model goes on loading for the next time.
                     onLog?("speechTooLate", ["engine": take.engine.rawValue])
+                    let isCurrent = line.isCurrent(id)
                     carryOut(line.tooLate(id))
-                    onTooLate?()
+                    if isCurrent { onTooLate?() }
                 } else if now - take.newsAt > limit {
                     failed(id, "no sound after \(limit) s", loading: cold)
                 }

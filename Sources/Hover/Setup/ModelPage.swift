@@ -18,8 +18,8 @@ struct ModelPage: View {
     private struct Tried: Equatable { let address, model, key: String }
 
     @ObservedObject var model: SetupModel
-    /// In the setup's sheet: closes it.
-    var close: (() -> Void)?
+    /// In the setup, under the choice between H and a server of the user's own: the form of that server alone.
+    let embedded: Bool
     @Environment(\.palette) private var p
 
     @State private var source = Source.h
@@ -35,36 +35,37 @@ struct ModelPage: View {
     @State private var fallback = Preferences.fallbackToH
 
     /// Written out: the private state would make the generated one private.
-    init(model: SetupModel, close: (() -> Void)? = nil) {
+    init(model: SetupModel, embedded: Bool = false) {
         self.model = model
-        self.close = close
+        self.embedded = embedded
     }
 
     private var tried: Tried { Tried(address: address, model: name, key: key) }
     private var url: URL? { ServerAddress.parse(address) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("Model server", selection: $source) {
-                    ForEach(Source.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                if source == .h { hCard } else { serverCard }
-                if source != .h { fallbackCard }
-                if let close {
-                    HStack {
-                        Spacer()
-                        Button("Done", action: close).buttonStyle(QuietButton()).keyboardShortcut(.cancelAction)
-                    }
-                }
-            }
-            .padding(.horizontal, 48).padding(.vertical, 12)
+        Group {
+            if embedded { form } else { ScrollView { form.padding(.horizontal, 48).padding(.vertical, 12) }.background(p.ground) }
         }
-        .background(p.ground)
         .onAppear(perform: load)
         .onChange(of: source) { _, _ in
             message = nil; passed = nil; models = []
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Model server", selection: $source) {
+                ForEach(Source.allCases.filter { $0 != .h || !embedded }, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            if source == .h {
+                hCard
+            } else {
+                serverCard
+                fallbackCard
+                if let url { WhereDataGoes(place: OwnServer.place(url), mayUseH: fallback) }
+            }
         }
     }
 
@@ -76,11 +77,12 @@ struct ModelPage: View {
                 StatusMark(kind: model.hasHoloKey ? .granted : .idle, size: 15)
                 Text(model.hasHoloKey ? "Signed in" : "Not signed in").font(SetupTheme.sans(13, .medium)).foregroundStyle(p.ink)
                 Spacer()
-                if close == nil { Button("Open the Vault") { model.tab = .vault }.buttonStyle(LinkButton()) }
+                Button("Open the Vault") { model.tab = .vault }.buttonStyle(LinkButton())
                 if inUse == .h {
                     Text("In use").font(SetupTheme.sans(12.5)).foregroundStyle(p.faint)
                 } else {
-                    Button("Use H Models", action: useH).buttonStyle(PrimaryButton()).disabled(!model.hasHoloKey)
+                    // While nothing leaves this Mac, signing in is off too: H is chosen first.
+                    Button("Use H Models", action: useH).buttonStyle(PrimaryButton()).disabled(!model.hasHoloKey && !model.localOnly)
                 }
             }
         }
@@ -153,7 +155,7 @@ struct ModelPage: View {
         } else {
             inUse = .h
         }
-        source = inUse
+        source = embedded && inUse == .h ? .local : inUse
     }
 
     /// An empty key field means the key saved for this address.
@@ -180,7 +182,7 @@ struct ModelPage: View {
                 if name.isEmpty, models.count == 1 { name = models[0] }
             } else if good {
                 passed = (run, report.facts)
-                message = "It works: the model reads pictures and calls tools."
+                message = "It works: the model reads pictures, calls tools and clicks in the right place."
             }
         }
     }
@@ -199,20 +201,18 @@ struct ModelPage: View {
         key = ""
         passed = nil
         (good, message) = (true, "In use from your next request.")
-        model.onModelChanged?()
+        model.serverChanged()
     }
 
     private func useH() {
-        Preferences.baseURL = nil
-        Preferences.model = nil
-        Preferences.modelSource = Source.h.rawValue
+        OwnServer.leave()
         inUse = .h
-        model.onModelChanged?()
+        model.serverChanged()
     }
 
     private func setFallback(_ on: Bool) {
         fallback = on
         Preferences.fallbackToH = on
-        model.onModelChanged?()
+        model.serverChanged()
     }
 }

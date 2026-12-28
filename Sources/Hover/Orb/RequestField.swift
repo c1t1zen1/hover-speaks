@@ -14,6 +14,8 @@ final class RequestField: Grab, NSTextViewDelegate {
     var onCancel: (() -> Void)?
     /// The text changed: its height may have too.
     var onChange: (() -> Void)?
+    /// What is sent stays in it: it leaves with its words.
+    var keepsWords = false
 
     static let line: CGFloat = 20
     /// A long request wraps and the field grows to this many lines, then the text scrolls.
@@ -25,16 +27,20 @@ final class RequestField: Grab, NSTextViewDelegate {
     private let text = Text(usingTextLayoutManager: false)
     private let fade = Fade()
     private let hint = NSTextField(labelWithString: "")
-    private let keys = NSTextField(labelWithString: "⌃⌘H")
+    private let keys = NSTextField(labelWithString: localWords("⌃⌘H"))
     private let caret = CALayer()
-    private var history = Preferences.launcherHistory
+    /// The orb's field and the one under an answer share it.
+    private var history: [String] {
+        get { Preferences.launcherHistory }
+        set { Preferences.launcherHistory = newValue }
+    }
     private var historyIndex: Int?
 
     private let caretX = Spring(0, 0.16, 0.86), caretY = Spring(0, 0.16, 0.86), hinted = Spring(0, 0.4, 1)
     /// Since the caret last moved: it does not blink while it does.
     private var blink: CGFloat = 0
 
-    init() {
+    init(_ label: String = "Ask Hover") {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Self.height / 2; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
@@ -54,14 +60,14 @@ final class RequestField: Grab, NSTextViewDelegate {
         text.isAutomaticQuoteSubstitutionEnabled = false; text.isAutomaticDashSubstitutionEnabled = false
         text.isAutomaticTextReplacementEnabled = false; text.isAutomaticSpellingCorrectionEnabled = false
         text.appearance = NSAppearance(named: .darkAqua)
-        text.setAccessibilityLabel("Ask Hover")
+        text.setAccessibilityLabel(Phrases.shown(label))
         text.delegate = self
         scroll.drawsBackground = false; scroll.documentView = text
         scroll.verticalScrollElasticity = .none; scroll.horizontalScrollElasticity = .none
         scroll.wantsLayer = true
         scroll.layer?.mask = fade
-        hint.font = H.sans(14, 500); hint.textColor = H.steel
-        keys.font = .systemFont(ofSize: 11, weight: .medium); keys.textColor = H.steel
+        hint.font = H.sans(14, 500); hint.textColor = H.mist
+        keys.font = .systemFont(ofSize: 11, weight: .medium); keys.textColor = H.mist
         for view in [hint, keys, scroll] as [NSView] { addSubview(view) }
         caret.backgroundColor = H.Pointer.edge.cgColor; caret.cornerRadius = 1
         layer?.addSublayer(caret)
@@ -102,6 +108,11 @@ final class RequestField: Grab, NSTextViewDelegate {
         return CGFloat(min(Self.maxLines, max(1, lines)) - 1) * Self.line
     }
 
+    /// The width that shows its words, or its placeholder, without wrapping them.
+    var natural: CGFloat {
+        2 * Self.left + (isEmpty ? ceil(hint.fittingSize.width) + 4 : ceil(text.attributedString().size().width))
+    }
+
     private var lines: Int {
         guard let layout = text.layoutManager, let container = text.textContainer else { return 1 }
         layout.ensureLayout(for: container)
@@ -110,24 +121,21 @@ final class RequestField: Grab, NSTextViewDelegate {
 
     func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
-        case #selector(insertNewline(_:)):
+        case .insertNewline:
             let request = view.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !request.isEmpty else { return true }
-            history.removeAll { $0 == request }
-            history.append(request)
-            if history.count > 50 { history.removeFirst(history.count - 50) }
-            Preferences.launcherHistory = history
-            clear()
+            history = Array((history.filter { $0 != request } + [request]).suffix(50))
+            if !keepsWords { clear() }
             onSubmit?(request)
-        case #selector(cancelOperation(_:)):
+        case .cancelOperation:
             clear()
             onCancel?()
         // The history starts where the text ends: inside a long request, ↑/↓ move between its lines.
-        case #selector(moveUp(_:)):
+        case .moveUp:
             guard !history.isEmpty, caretIsOnEdgeLine(top: true) else { return false }
             let i = max(0, (historyIndex ?? history.count) - 1)
             historyIndex = i; write(history[i])
-        case #selector(moveDown(_:)):
+        case .moveDown:
             guard let i = historyIndex, caretIsOnEdgeLine(top: false) else { return false }
             historyIndex = i + 1 < history.count ? i + 1 : nil
             write(historyIndex.map { history[$0] } ?? "")

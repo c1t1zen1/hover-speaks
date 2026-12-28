@@ -10,6 +10,11 @@ public enum Credentials {
         key(names, searchFrom: start)
     }
 
+    /// What the calls of a model need: the H key, or nothing on a server that is not H's. Nil: Hover cannot work yet.
+    public static func modelKey(for model: String = Preferences.model ?? HoloModels.main) -> String? {
+        HoloClient.clientKey ?? (HoloModels.profile(model).selfHosted ? HoloClient.noHKey : nil)
+    }
+
     /// Any secret by its environment name, from the same places (for the settings window's status).
     public static func value(_ name: String, searchFrom start: URL = Bundle.main.bundleURL) -> String? {
         key([name], searchFrom: start)

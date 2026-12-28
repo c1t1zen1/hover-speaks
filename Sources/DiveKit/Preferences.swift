@@ -4,7 +4,13 @@ import Foundation
 /// there, typed, in one place. Each property reads the store when it is accessed. A property is optional when no
 /// default is set here: callers use different defaults, or ask whether the user set it.
 public enum Preferences {
-    static var store: UserDefaults { .standard }
+    static var store: UserDefaults {
+        #if os(Windows)
+            SettingsFile.current ?? .standard
+        #else
+            .standard
+        #endif
+    }
 
     // MARK: Holo models and routing
 
@@ -51,7 +57,7 @@ public enum Preferences {
     }
 
     /// Seconds the user's own server may take before its first words.
-    public static var ownServerTimeout: Double { min(3600, max(5, store.object(forKey: "ownServerTimeout") as? Double ?? 120)) }
+    public static var ownServerTimeout: Double { min(3600, max(5, store.object(forKey: "ownServerTimeout") as? Double ?? ModelServer.patience)) }
 
     /// What Hover learned about each of the user's servers (`ServerFacts`).
     static var serverFacts: [String: [String: Bool]] {
@@ -112,8 +118,12 @@ public enum Preferences {
 
     public static var adaptiveThinking: Bool { store.object(forKey: "adaptiveThinking") as? Bool ?? true }
 
-    /// Screenshot width sent to Holo (as precise as 1280 on the click bench, ~150 ms faster)
-    public static var maxWidth: Int { store.object(forKey: "maxWidth") as? Int ?? 1120 }
+    /// Largest width of the screenshots sent to Holo; 0: every pixel of the display (`ScreenshotSize`, also in the Hover menu). At 1120
+    /// a step is 0.1–0.2 s faster, but Holo misses more small text and small targets on a large screen
+    public static var maxWidth: Int {
+        get { ScreenshotSize.valid(store.object(forKey: "maxWidth") as? Int) }
+        set { store.set(newValue == ScreenshotSize.standard ? nil : newValue, forKey: "maxWidth") }
+    }
 
     public static var stream: Bool { store.object(forKey: "stream") as? Bool ?? true }
 
@@ -294,6 +304,12 @@ public enum Preferences {
     }
 
     public static var agentPointer: String { store.string(forKey: "agentPointer") ?? "halo" }
+
+    /// Draw the orb and the menu bar icon as an octopus of glass, and point with an arrow of glass (also in the Hover menu)
+    public static var glassLook: Bool {
+        get { store.object(forKey: "glassLook") as? Bool ?? true }
+        set { store.set(newValue, forKey: "glassLook") }
+    }
 
     /// Where the orb sits on the screen (set by dragging it), at the top centre until then
     public static var orbPlace: OrbPlace {
