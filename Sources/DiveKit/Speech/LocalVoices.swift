@@ -32,6 +32,12 @@ public final class LocalVoices: SpeechEngine, @unchecked Sendable {
         return done.isUp
     }
 
+    /// A small model makes the rest of a sentence in less time than its beginning lasts. A large one would leave a gap.
+    public func parts(of sentence: String, language: String, voice: String?) -> [String] {
+        guard LocalChoice.voice(voice, language: language, ready: install().ready)?.model.small == true else { return [sentence] }
+        return SentenceFeed.opening(sentence)
+    }
+
     /// Raised in the queue, read once it is over.
     private final class Flag: @unchecked Sendable { var isUp = false }
 

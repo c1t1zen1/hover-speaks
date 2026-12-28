@@ -175,18 +175,24 @@ protocol SpeechOutput: AnyObject, Sendable {
         let id = sentence.id, chosen = voices.chosen()
         let engine = other != swapped ? SpeechVoice.Engine.allCases.first { $0 != chosen } ?? chosen : chosen
         let voice = voices.voice(engine, sentence.language), speed = voices.speed(), from = voices.engine
+        // Nothing is heard yet: the sooner the first words come, the better. A later sentence is made while the one before it plays.
+        let begins = !line.speaking
         // Not on the main thread: a voice can take its time to load.
         let work = Task.detached(priority: .userInitiated) { [weak self] in
-            var sound = SpeechSound()
+            let from = from(engine)
+            let parts = begins ? from.parts(of: sentence.text, language: sentence.language, voice: voice) : [sentence.text]
             do {
-                for try await piece in from(engine).sound(sentence.text, language: sentence.language, voice: voice, speed: speed) {
-                    let ready = sound.add(piece)
-                    if !ready.isEmpty { await self?.came(ready, id) }
+                for (i, part) in parts.enumerated() {
+                    var sound = SpeechSound()
+                    for try await piece in from.sound(part, language: sentence.language, voice: voice, speed: speed) {
+                        let ready = sound.add(piece)
+                        if !ready.isEmpty { await self?.came(ready, id) }
+                    }
+                    guard !Task.isCancelled else { return }
+                    let rest = sound.end()
+                    guard sound.audible else { throw SpeechFailure.silent }
+                    await self?.came(rest, id, last: i == parts.count - 1)
                 }
-                guard !Task.isCancelled else { return }
-                let rest = sound.end()
-                guard sound.audible else { throw SpeechFailure.silent }
-                await self?.came(rest, id, last: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 await self?.failed(id, "\(error)")

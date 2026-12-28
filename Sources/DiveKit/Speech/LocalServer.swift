@@ -170,7 +170,8 @@ final class LocalServer: @unchecked Sendable {
         #endif
         let configuration = folder.appendingPathComponent("engine-\(port).json")
         let values = LocalRequest.configuration(
-            model: model, install: install, port: port, cores: ProcessInfo.processInfo.activeProcessorCount, appleSilicon: appleSilicon)
+            model: model, install: install, port: port, cores: ProcessInfo.processInfo.activeProcessorCount, fastCores: Self.fastCores,
+            appleSilicon: appleSilicon)
         try JSONSerialization.data(withJSONObject: values).write(to: configuration)
         let log = folder.appendingPathComponent("engine.log")
         files.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -262,6 +263,28 @@ final class LocalServer: @unchecked Sendable {
             throw SpeechFailure.engine("The voice engine did not answer")
         }
     }
+
+    /// The cores that are not "Efficiency" ones; all of them on a Mac that does not say.
+    static let fastCores: Int = {
+        let all = ProcessInfo.processInfo.activeProcessorCount
+        #if canImport(Darwin)
+            func number(_ name: String) -> Int? {
+                var value: Int32 = 0, size = MemoryLayout<Int32>.size
+                return sysctlbyname(name, &value, &size, nil, 0) == 0 ? Int(value) : nil
+            }
+            func text(_ name: String) -> String? {
+                var size = 0
+                guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+                var value = [CChar](repeating: 0, count: size)
+                return sysctlbyname(name, &value, &size, nil, 0) == 0 ? String(cString: value) : nil
+            }
+            let levels = (0..<(number("hw.nperflevels") ?? 0)).filter { text("hw.perflevel\($0).name") != "Efficiency" }
+            let fast = levels.compactMap { number("hw.perflevel\($0).logicalcpu") }.reduce(0, +)
+            return fast > 0 ? min(fast, all) : all
+        #else
+            return all
+        #endif
+    }()
 
     private static func freePort() throws -> Int {
         #if canImport(Darwin)

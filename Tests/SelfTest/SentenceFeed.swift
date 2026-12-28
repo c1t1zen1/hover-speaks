@@ -3,6 +3,20 @@ import Foundation
 
 // An answer cut into sentences while it is written: none twice, none that may still change.
 func sentenceFeedChecks() {
+    for (sentence, parts) in [
+        ("The page lists four plans, and the second one is the cheapest for a small team.", 2),
+        ("Your flight leaves at 10:45 from gate B 12; boarding begins half an hour before that.", 2),
+        ("It is ready, so I sent it.", 1),  // short enough to be made at once
+        ("Yes, the second of the two reports that you asked for this morning is in the folder.", 1),  // “Yes,” alone is over too soon
+        ("The invoice comes to 1,250,000.00 euros and has to be paid by the end of the month", 1),  // a number is one word
+        ("The second of the two reports that you asked for this morning is in the folder, too.", 1),  // nothing worth waiting for after it
+        ("Le premier forfait coûte 12 euros par mois, et le deuxième en coûte vingt de plus par an.", 2),
+        ("このページには四つのプランがあり、二番目のプランが小さなチームには最も安いのですが、サポートは含まれていませんので、三番目がよいかもしれません。", 2),
+    ] {
+        let cut = SentenceFeed.opening(sentence)
+        check(cut.count == parts, "\(parts) in “\(sentence)”: \(cut)")
+        check(cut.joined().filter { !$0.isWhitespace } == sentence.filter { !$0.isWhitespace }, "nothing is lost: \(cut)")
+    }
     /// Written letter by letter, as Holo streams it.
     func written(_ text: String) -> (sentences: [String], early: Int) {
         var feed = SentenceFeed(), out: [String] = []

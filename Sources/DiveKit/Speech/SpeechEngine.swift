@@ -29,6 +29,10 @@ public protocol SpeechEngine: Sendable {
     /// `speed`: 1 is normal, 0.5…2.
     func sound(_ sentence: String, language: String, voice: String?, speed: Double) -> AsyncThrowingStream<Data, Error>
 
+    /// The sentence in the pieces to ask for one after the other when Hover begins to speak. More than one only for an engine that gives no
+    /// sound before the whole of what it was asked is made.
+    func parts(of sentence: String, language: String, voice: String?) -> [String]
+
     /// Loads what a sentence in this language needs, ahead of it. True: it is ready.
     @discardableResult func prepare(language: String, voice: String?) async -> Bool
 
@@ -37,6 +41,7 @@ public protocol SpeechEngine: Sendable {
 }
 
 extension SpeechEngine {
+    public func parts(of sentence: String, language: String, voice: String?) -> [String] { [sentence] }
     public func prepare(language: String, voice: String?) async -> Bool { true }
     public func stop() {}
 }

@@ -42,6 +42,24 @@ struct SentenceFeed {
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// A long sentence as its first clause and the rest, where a reader would pause: Hover can say the first while a voice makes the other.
+    /// One piece when it is short, or has no such place.
+    static func opening(_ sentence: String) -> [String] {
+        let text = Array(sentence)
+        guard text.count >= 60 else { return [sentence] }
+        for i in text.indices.dropFirst(19) {
+            let after = i + 1
+            guard text.count - after >= 20 else { break }
+            guard wideClauses.contains(text[i]) || clauses.contains(text[i]) && text[after].isWhitespace else { continue }
+            return [text[...i], text[after...]].map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return [sentence]
+    }
+
+    private static let clauses: Set<Character> = [",", ";", ":", "—", "–", "،", "؛"]
+    /// Written without a space after them.
+    private static let wideClauses: Set<Character> = ["、", "，", "；", "："]
+
     private static func trimmed(_ text: String) -> String { String(text.drop(while: \.isWhitespace)) }
 
     // MARK: cutting
