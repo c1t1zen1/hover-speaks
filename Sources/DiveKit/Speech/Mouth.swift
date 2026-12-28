@@ -41,6 +41,7 @@ protocol SpeechOutput: AnyObject, Sendable {
     private var watch: Task<Void, Never>?
     /// When what is in the player will have been heard.
     private var due: TimeInterval = 0
+    private var lips = SpeechLips()
     private var changedAt: TimeInterval = 0
     private var endedAt = -TimeInterval.infinity
     private var heldAt: TimeInterval?
@@ -79,7 +80,9 @@ protocol SpeechOutput: AnyObject, Sendable {
 
     /// Hover can be heard, or was a moment ago and goes on.
     var speaking: Bool { line.speaking }
-    /// The same, or a voice is preparing its first sentence.
+    /// How far a mouth is open for what is heard now, 0…1. Nil: Hover says nothing.
+    var open: Float? { line.speaking ? lips.open(at: Self.now()) : nil }
+    /// `speaking`, or a voice is preparing its first sentence.
     var busy: Bool { line.busy }
     func saying(_ kind: SpokenText.Kind) -> Bool { line.lines.contains { $0.kind == kind } }
     /// Since when nothing is said: words that began before were not an answer to what was being said. Never, while something is.
@@ -153,6 +156,7 @@ protocol SpeechOutput: AnyObject, Sendable {
             case .forget(let id): takes.removeValue(forKey: id)?.work.cancel()
             case .silence:
                 due = 0
+                lips.clear()
                 output?.flush()
             case .speaking(true):
                 output = besideMicrophone ?? loudspeaker
@@ -221,7 +225,9 @@ protocol SpeechOutput: AnyObject, Sendable {
     }
 
     private func send(_ piece: Data, _ id: Int) {
-        due = max(due, Self.now()) + SpeechSound.seconds(piece)
+        let start = max(due, Self.now())
+        due = start + SpeechSound.seconds(piece)
+        lips.play(piece, at: start)
         takes[id]?.due = due
         takes[id]?.inPlayer += 1
         output?.play(piece) { [weak self] ok in
@@ -235,6 +241,7 @@ protocol SpeechOutput: AnyObject, Sendable {
             onLog?("speechOutputFailed", [:])
             return stop()
         }
+        lips.heard(at: Self.now())
         takes[id]?.inPlayer = take.inPlayer - 1
         if take.complete, take.inPlayer <= 1 { over(id) }
     }

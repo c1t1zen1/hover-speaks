@@ -2,12 +2,13 @@ import AppKit
 import DiveKit
 import simd
 
-/// The glass look (`glassLook`): an octopus of glass. Its body comes from images (`Acts`), its eyes are drawn here, so that they
-/// still follow the pointer and say what Hover is doing.
+/// The glass look (`glassLook`): an octopus of glass. Its body comes from images (`Acts`), its eyes and its mouth are drawn here, so
+/// that they still follow the pointer, say what Hover is doing and move with its voice.
 @MainActor final class Octopus {
     private var stage = OrbStage()
     private let acts = Acts()
     private var eyes = Eyes()
+    private var mouth = OrbMouth()
     /// Since the user was last heard.
     private var silence = Double.infinity
     /// How grey it is, and how red.
@@ -21,7 +22,7 @@ import simd
 
     /// Its images cannot be read: the dots stay.
     var isMissing: Bool { acts.missing }
-    /// Its outline for the menu bar, eyes left clear, 16 points wide around the origin, y down. In the colour the context has.
+    /// Its outline for the menu bar, eyes and mouth left clear, 16 points wide around the origin, y down. In the colour the context has.
     static func mark(_ c: CGContext) {
         let arms = CGMutablePath(), eyes = CGMutablePath()
         for side in [-1.0, 1.0] {
@@ -36,18 +37,36 @@ import simd
         c.fillEllipse(in: CGRect(x: -6, y: -8, width: 12, height: 12))
         c.setBlendMode(.clear)
         for x in [-2.05, 2.05] {
-            eyes.move(to: CGPoint(x: x, y: -2.7)); eyes.addLine(to: CGPoint(x: x, y: -0.9))
+            eyes.move(to: CGPoint(x: x, y: -3.35)); eyes.addLine(to: CGPoint(x: x, y: -2.35))
         }
         c.addPath(eyes); c.strokePath()
+        // The open mouth of the icon.
+        c.move(to: CGPoint(x: -1.75, y: 0.35))
+        c.addQuadCurve(to: CGPoint(x: 1.75, y: 0.35), control: CGPoint(x: 0, y: 1.05))
+        c.addCurve(to: CGPoint(x: -1.75, y: 0.35), control1: CGPoint(x: 1.5, y: 3), control2: CGPoint(x: -1.5, y: 3))
+        c.closePath(); c.setLineWidth(0.5); c.drawPath(using: .fillStroke)
         c.setBlendMode(.normal)
     }
 
     /// Counts the jumps in the images.
     var cuts: Int { stage.cuts }
 
-    func tick(_ sphere: Sphere, hearing: Bool, _ dt: Double) {
+    /// `speech`: how far its mouth is open for what Hover says; nil: Hover says nothing.
+    func tick(_ sphere: Sphere, hearing: Bool, speech: Float?, _ dt: Double) {
+        var sphere = sphere
+        // With the microphone off it sleeps, but not while it talks.
+        if speech != nil, sphere.state == .waiting, sphere.ink == .steel { sphere.ink = .iris }
         silence = hearing ? 0 : silence + dt
         eyes.tick(sphere, dt)
+        let mood: OrbMouth.Mood =
+            switch sphere.state {
+            case .waiting: sphere.ink == .iris ? .rest : .asleep
+            case .asking: .asks
+            case .done: .happy
+            case .failed: .sad
+            default: .rest
+            }
+        mouth.tick(dt, mood, voice: speech, still: Motion.still)
         let change = Motion.still ? 1 : Float(1 - exp(-dt / 0.16))
         grey += ((sphere.ink == .steel ? 1 : 0) - grey) * change
         red += ((sphere.ink == .red ? 1 : 0) - red) * change
@@ -74,18 +93,20 @@ import simd
         guard let sheet = acts[stage.act] else { return nil }
         let corner = number / OrbAct.columns * side * sheet.columns + number % OrbAct.columns * side
         return Self.paint(
-            sheet.pixels, columns: sheet.columns, corner: corner, side: side, head: sheet.heads[number], eyes: eyes, grey: grey, red: red,
-            light: 1 + 0.3 * voice)
+            sheet.pixels, columns: sheet.columns, corner: corner, side: side, head: sheet.heads[number], eyes: eyes, mouth: mouth, grey: grey,
+            red: red, light: 1 + 0.3 * voice)
     }
 
-    /// The body in a square of `side` pixels, and the eyes on it. `head`: how far up the head is, and how it leans.
+    /// The body in a square of `side` pixels, the eyes and the mouth on it. `head`: how far up the head is, and how it leans.
     fileprivate static func paint(
-        _ pixels: [UInt32], columns: Int, corner: Int, side: Int, head: [Float], eyes: Eyes, grey: Float = 0, red: Float = 0, light: Float = 1
+        _ pixels: [UInt32], columns: Int, corner: Int, side: Int, head: [Float], eyes: Eyes, mouth: OrbMouth, grey: Float = 0, red: Float = 0,
+        light: Float = 1
     ) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         // How the images are framed (`octo.py`): the size of a unit, the head's radius being 1, and how far the head is above the middle.
         let unit = Float(side) / 3.42, above = 0.27 * unit, middle = Float(side) / 2
         let lean = (cos: cos(head[1]), sin: sin(head[1])), plain = grey < 0.004 && red < 0.004 && light < 1.002
+        let look = OrbMouth.look(eyes.x, eyes.y)
         let black = SIMD4<Float>(9, 2, 4, 255), white = SIMD4<Float>(repeating: 255)
         var bytes = Data(count: 4 * side * side)
         bytes.withUnsafeMutableBytes { raw in
@@ -96,8 +117,9 @@ import simd
                     guard pixel != 0 else { continue }
                     // On the head: x to the right, y up.
                     let x = (Float(column) + 0.5 - middle) / unit, y = (middle - Float(row) - 0.5 - above) / unit - head[0]
-                    let eye = eyes.cover(x * lean.cos - y * lean.sin, x * lean.sin + y * lean.cos, blur: 1 / unit)
-                    if plain, eye.ink == 0 { out[row * side + column] = pixel; continue }
+                    let on = SIMD2(x * lean.cos - y * lean.sin, x * lean.sin + y * lean.cos)
+                    let eye = eyes.cover(on.x, on.y, blur: 1 / unit), lips = mouth.cover(on.x, on.y, look: look, blur: 1 / unit)
+                    if plain, eye.ink == 0, lips.ink == 0 { out[row * side + column] = pixel; continue }
                     var c = SIMD4(Float(pixel & 255), Float(pixel >> 8 & 255), Float(pixel >> 16 & 255), Float(pixel >> 24))
                     if !plain {
                         let even = (c.x + c.y + c.z) / 3
@@ -106,6 +128,7 @@ import simd
                         c = simd_mix(c, SIMD4(c.y + 0.25 * (c.z - c.y), c.y, c.x, c.w), .init(repeating: red))
                         c = simd_min(SIMD4(c.x * light, c.y * light, c.z * light, c.w), .init(repeating: c.w))
                     }
+                    c = simd_mix(c, SIMD4(lips.color.z, lips.color.y, lips.color.x, 255), .init(repeating: lips.ink))
                     c = simd_mix(c, simd_mix(black, white, .init(repeating: eye.shine)), .init(repeating: eye.ink)) + 0.5
                     out[row * side + column] = UInt32(c.x) | UInt32(c.y) << 8 | UInt32(c.z) << 16 | UInt32(c.w) << 24
                 }
@@ -119,7 +142,7 @@ import simd
     }
 }
 
-/// The octopus at rest, larger, for the welcome page of setup. Its eyes follow what flies around it.
+/// The octopus at rest, larger, for the welcome page of setup. It says hello, and its eyes follow what flies around it.
 @MainActor final class Greeter {
     static let side = 264
     private static let columns = 9, count = 72
@@ -127,6 +150,7 @@ import simd
     private var arrows: [CGImage] = []
     private var sphere = Sphere()
     private var eyes = Eyes()
+    private var mouth = OrbMouth()
     private var last: Double?
 
     /// Its images and the arrow of glass, read once.
@@ -145,10 +169,11 @@ import simd
         let dt = last.map { min(0.05, max(0, time - $0)) } ?? 1
         last = time
         sphere.ink = .iris; sphere.gaze = gaze
-        sphere.tick(dt); eyes.tick(sphere, dt)
+        sphere.tick(dt); eyes.tick(sphere, dt); mouth.tick(dt, .happy, voice: nil)
         let number = Motion.still ? 0 : Int(time * 30) % Self.count
         let corner = number / Self.columns * Self.side * body.columns + number % Self.columns * Self.side
-        return Octopus.paint(body.pixels, columns: body.columns, corner: corner, side: Self.side, head: body.heads[number], eyes: eyes)
+        return Octopus.paint(
+            body.pixels, columns: body.columns, corner: corner, side: Self.side, head: body.heads[number], eyes: eyes, mouth: mouth)
     }
 }
 
@@ -158,7 +183,8 @@ private struct Eyes {
 
     private var shape = Shape.round
     /// Where they look, and their size: 1 open.
-    private var x: Float = 0, y: Float = 0, tall: Float = 1, wide: Float = 1
+    private(set) var x: Float = 0, y: Float = 0
+    private var tall: Float = 1, wide: Float = 1
     private var closed: Float = 0
 
     mutating func tick(_ sphere: Sphere, _ dt: Double) {

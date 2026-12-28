@@ -21,6 +21,8 @@ import DiveKit
     /// The button that stops the task, and whether there is a task to stop.
     var onStop: (() -> Void)?
     var canStop: (() -> Bool)?
+    /// How far the octopus opens its mouth for what Hover says now; nil: Hover says nothing.
+    var speech: (() -> Float?)?
     /// A click on the sphere, before it shows the list: true when it was handled (setup missing).
     var onOrbClick: (() -> Bool)?
     /// Whether the orb has something to open. Otherwise it keeps its words, and a click goes to `onOrbClick`.
@@ -607,9 +609,11 @@ import DiveKit
             for drop in drops { drop.page.blink(dt) }
             CATransaction.commit()
         }
-        if !Motion.still || !ball.sphere.isCalm { ball.tick(dt) }
+        let speech = self.speech?(), began = (speech == nil) != (ball.speech == nil)
+        ball.speech = speech
+        if !Motion.still || !ball.sphere.isCalm || began { ball.tick(dt) }
         // At rest the sphere only breathes.
-        let calm = !awake && !opened && state == .waiting && nearby == 0
+        let calm = speech == nil && !awake && !opened && state == .waiting && nearby == 0
         link?.rate = calm ? 30 : 120
     }
 
